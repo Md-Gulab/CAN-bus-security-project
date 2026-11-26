@@ -43,11 +43,11 @@ Verified so far in loopback mode (500 kbit/s, PCLK1 = 16 MHz HSI, 87.5 % sample 
 - [x] UNO sends and prints, STM32 receives and prints
 
 **Phase 3: make the driver robust**
-- [ ] Interrupt-driven RX into a software ring buffer, with overrun counting
-- [ ] TX queue refilled from the TX interrupt, plus abort and status
+- [x] Interrupt-driven RX into a software ring buffer, with overrun counting
+- [x] TX queue refilled from the TX interrupt, plus abort and status
 - [ ] Error handling: TEC/REC, last error code, error-passive and bus-off recovery
 - [ ] General `can_filter_config` (mask and list, 16 and 32 bit)
-- [ ] Statistics (frames, drops, errors) and a register dump for debugging
+- [x] Statistics (frames, drops, errors) and a register dump for debugging
 
 **Phase 4: security node on STM32 only (baseline)**
 - [ ] Silent-mode monitor with an accept-all filter, so it never disturbs the bus

@@ -6,9 +6,13 @@
 #include "stm32f446xx.h"
 #include "can_timing.h"
 #include "can_util.h"
+#include "ringbuf.h"
 
 
 static CAN_TypeDef *s_can = NULL ;
+static RingBuffer_t s_rx_buffer;
+static can_rx_stats_t s_rx_stats;
+
 
 // Put one pin in alternate-function mode.  pupd: 0 none, 1 pull-up, 2 pull-down 
 static void can_gpio_af(GPIO_TypeDef *port, uint32_t pin, uint32_t af, uint32_t pupd)
@@ -32,6 +36,14 @@ status can_init(const can_config_t *cfg)
     if ((cfg == NULL) || (cfg->instance != CAN_INSTANCE_1)) {
         return INVALID_PARAM;
     }
+
+    s_rx_buffer.head            = 0 ;
+    s_rx_buffer.tail            = 0 ;
+    s_rx_stats.rx_frames        = 0 ;
+    s_rx_stats.queued_frames    = 0 ;
+    s_rx_stats.dropped_frames   = 0 ;
+    s_rx_stats.fifo_overruns    = 0 ;
+
 
     st = can_calc_bit_timing(cfg->pclk1_hz, cfg->bitrate, cfg->sample_permille, &t);
     if (st != OK) {
@@ -101,6 +113,8 @@ status can_init(const can_config_t *cfg)
 
     return OK;      // stays in init mode; can_start() leaves it 
 }  
+
+
 
 status can_start(void){
     if(s_can==NULL) return CAN_ERR_NOT_INITIALISED ;
@@ -239,6 +253,107 @@ status can_receive(uint8_t fifo, frame_t *out){
 
     return OK ;
 }
+
+
+status can_rx_interrupt_enable(uint8_t priority)
+{
+    if (s_can == NULL)
+        return CAN_ERR_NOT_INITIALISED;
+
+    
+    // Clear any stale overrun condition
+    // FOVR0 is write-one-to-clear
+    s_can->RF0R = CAN_RF0R_FOVR0;
+
+    // Enable FIFO0 message-pending interrupt
+    s_can->IER |= CAN_IER_FMPIE0;
+
+    // Configure NVIC
+    NVIC_DisableIRQ(CAN1_RX0_IRQn);
+    NVIC_ClearPendingIRQ(CAN1_RX0_IRQn);
+    NVIC_SetPriority(CAN1_RX0_IRQn, priority);
+    NVIC_EnableIRQ(CAN1_RX0_IRQn);
+
+    return OK;
+}
+
+
+void can_rx_interrupt_disable(void)
+{
+    if (s_can == NULL)
+        return;
+
+    s_can->IER &= ~CAN_IER_FMPIE0;
+
+    NVIC_DisableIRQ(CAN1_RX0_IRQn);
+    NVIC_ClearPendingIRQ(CAN1_RX0_IRQn);
+}
+
+
+void can_get_rx_stats(can_rx_stats_t *stats)
+{
+    if (stats == NULL)
+        return;
+
+    stats->rx_frames =
+        s_rx_stats.rx_frames;
+
+    stats->queued_frames =
+        s_rx_stats.queued_frames;
+
+    stats->dropped_frames =
+        s_rx_stats.dropped_frames;
+
+    stats->fifo_overruns =
+        s_rx_stats.fifo_overruns;
+}
+
+
+bool can_rx_pop(frame_t *frame)
+{
+    return RingBuffer_Pop(&s_rx_buffer, frame);
+}
+
+
+void CAN1_RX0_IRQHandler(void)
+{
+    if (s_can == NULL)
+        return;
+
+    // Drain all pending messages from hardware FIFO0
+    while (can_rx_pending(0U) > 0U)
+    {
+        frame_t received_frame;
+
+        // Extract one frame and release hardware FIFO entry
+        if (can_receive(0U, &received_frame) != OK)
+            break;
+
+        s_rx_stats.rx_frames++;
+
+        // Push complete frame into software ring buffer
+        if (RingBuffer_Push(&s_rx_buffer, &received_frame))
+        {
+            s_rx_stats.queued_frames++;
+        }
+        else
+        {
+            s_rx_stats.dropped_frames++;
+        }
+    }
+
+    // Check hardware FIFO0 overrun.
+    if (s_can->RF0R & CAN_RF0R_FOVR0)
+    {
+        s_rx_stats.fifo_overruns++;
+
+        // FOVR0 is cleared by writing 1.
+        s_can->RF0R = CAN_RF0R_FOVR0;
+    }
+}
+
+
+
 
 
 
