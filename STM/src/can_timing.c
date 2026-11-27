@@ -10,6 +10,7 @@
 #define CAN_TBS1_MAX    16U
 #define CAN_TBS2_MAX    8U
 #define CAN_SJW_MAX     4U
+#define CAN_ESR_BOFF    (1U << 2U)
 
 
 status can_calc_bit_timing(uint32_t pclk_hz,

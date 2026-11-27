@@ -2,6 +2,12 @@
 #include "mcp2515.h"
 #include "spi.h"
 #include "timer.h"
+#include <stddef.h>
+
+#include <stdint.h>
+#include <stdbool.h>
+
+
 
 #define TXREQ  0x08
 #define RX0IF  0x01
@@ -57,29 +63,51 @@ uint8_t mcp2515_set_mode(uint8_t mode){
 }
 
 // Returns 1 if the frame was sent, 0 on error or timeout 
-uint8_t mcp2515_send_std(uint16_t id, const uint8_t *data, uint8_t len){
-    if (len > 8)
-        return 0;
-    if (mcp2515_read_reg(MCP_TXB0CTRL) & TXREQ)
-        return 0;                                   // buffer still busy 
 
-    mcp2515_write_reg(MCP_TXB0SIDH, (uint8_t)(id >> 3));
-    mcp2515_write_reg(MCP_TXB0SIDL, (uint8_t)((id & 0x07) << 5));
-    mcp2515_write_reg(MCP_TXB0DLC,  len);           // RTR bit = 0: data frame 
-    for (uint8_t i = 0; i < len; i++)
-        mcp2515_write_reg(MCP_TXB0D0 + i, data[i]);
-
-    mcp2515_bit_modify(MCP_TXB0CTRL, TXREQ, TXREQ); // request to send 
-    
-    uint32_t start = millis();
-    while (mcp2515_read_reg(MCP_TXB0CTRL) & TXREQ) {
-        if ((uint32_t)(millis() - start) >= 20){
-            mcp2515_bit_modify(MCP_TXB0CTRL, TXREQ, 0);
-        }    
-        return 0;                               // never completed 
+uint8_t mcp2515_send_std(uint16_t id,
+                         const uint8_t *data,
+                         uint8_t len)
+{
+    if ((id > 0x7FFU) || (len > 8U) ||
+        ((data == NULL) && (len > 0U)))
+    {
+        return 0U;
     }
-    return 1;
+
+    if (mcp2515_read_reg(MCP_TXB0CTRL) & TXREQ)
+    {
+        return 0U;
+    }
+
+    mcp2515_write_reg(MCP_TXB0SIDH, (uint8_t)(id >> 3U));
+
+    mcp2515_write_reg(MCP_TXB0SIDL,
+                      (uint8_t)((id & 0x07U) << 5U));
+
+    mcp2515_write_reg(MCP_TXB0DLC, len);
+
+    for (uint8_t i = 0U; i < len; i++)
+    {
+        mcp2515_write_reg(MCP_TXB0D0 + i, data[i]);
+    }
+
+    mcp2515_bit_modify(MCP_TXB0CTRL, TXREQ, TXREQ);
+
+    uint32_t start = millis();
+
+    while (mcp2515_read_reg(MCP_TXB0CTRL) & TXREQ)
+    {
+        if ((uint32_t)(millis() - start) >= 20U)
+        {
+            return 0U;
+        }
+    }
+
+    return 1U;
 }
+
+
+
 
 // Returns 1 if a frame was read, 0 if nothing was waiting 
 uint8_t mcp2515_receive_std(uint16_t *id, uint8_t *data, uint8_t *len){

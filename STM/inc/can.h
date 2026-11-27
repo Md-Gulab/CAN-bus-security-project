@@ -81,21 +81,28 @@ typedef struct
 
 } can_rx_stats_t;
 
-status can_rx_interrupt_enable(uint8_t priority);
+
 void can_rx_interrupt_disable(void);
 void can_get_rx_stats(can_rx_stats_t *stats);
 
 
                                  
 static void can_gpio_af(GPIO_TypeDef *port, uint32_t pin, uint32_t af, uint32_t pupd) ;  
-status can_init(const can_config_t *cfg) ;
 
+status can_init(const can_config_t *cfg) ;
+status can_get_error_status(can_error_status_t *out);
 status can_start(void) ;
 status can_filter_accept_all(uint8_t a) ;
 status can_transmit(const frame_t *frame) ;
+status can_receive(uint8_t fifo, frame_t *out) ;
+status can_recover_from_bus_off(void);
+status can_rx_interrupt_enable(uint8_t priority);
+status can_filter_config(const can_filter_config_t *cfg);
+
+
 uint8_t can_rx_pending(uint8_t fifo);
 uint8_t can_tx_free_mailboxes(void);
-status can_receive(uint8_t fifo, frame_t *out) ;
+
 bool can_rx_pop(frame_t *frame);
 
 

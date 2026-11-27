@@ -8,10 +8,14 @@
 #include "can_util.h"
 #include "ringbuf.h"
 
+#define CAN_FILTER_BANK_COUNT    14U
+#define CAN_FILTER_FINIT         (1U << 0U)
+#define CAN_FILTER_IDE_BIT       (1U << 2U)
 
 static CAN_TypeDef *s_can = NULL ;
 static RingBuffer_t s_rx_buffer;
 static can_rx_stats_t s_rx_stats;
+static bool s_auto_bus_off_recovery = false;
 
 
 // Put one pin in alternate-function mode.  pupd: 0 none, 1 pull-up, 2 pull-down 
@@ -49,6 +53,8 @@ status can_init(const can_config_t *cfg)
     if (st != OK) {
         return st;
     }
+
+    s_auto_bus_off_recovery = cfg->auto_bus_off_recovery;
 
     // 2. select peripheral 
     s_can = CAN1 ; 
@@ -127,26 +133,48 @@ status can_start(void){
     return st; 
 }
 
-status can_filter_accept_all(uint8_t fifo){
-    if(fifo > 1) return INVALID_PARAM ;
-    if(s_can==NULL) return CAN_ERR_NOT_INITIALISED ;
+status can_filter_accept_all(uint8_t fifo)
+{
+    if (fifo > 1U)
+        return INVALID_PARAM;
 
+    if (s_can == NULL)
+        return CAN_ERR_NOT_INITIALISED;
 
-    s_can->FMR |= (1U) ;
-    s_can->FA1R &= (0xfffffffe) ;
-    s_can->FS1R |= (1U) ;
-    s_can->FM1R &= (0xfffffffe) ;
+    // Enter filter initialization mode
+    s_can->FMR |= (1U << 0U);
 
-    if(fifo) s_can->FFA1R |= (1U) ;
-    else s_can->FFA1R &= (0xfffffffe) ;
-    s_can->sFilterRegister[0].FR1 = 0 ;
-    s_can->sFilterRegister[0].FR2 = 0 ;
-    
-    s_can->FA1R |= (1U) ;
-    s_can->FMR &= (0xfffffffe) ;
+    // Assign filter banks 0–13 to CAN1
+    s_can->FMR = (s_can->FMR & ~(0x3FU << 8U)) |
+                 (14U << 8U) |
+                 (1U << 0U);
 
-    return OK ;
+    // Deactivate filter bank 0 before configuration
+    s_can->FA1R &= ~(1U << 0U);
 
+    // Configure 32-bit scale
+    s_can->FS1R |= (1U << 0U);
+
+    // Configure identifier mask mode
+    s_can->FM1R &= ~(1U << 0U);
+
+    // Select FIFO
+    if (fifo == 1U)
+        s_can->FFA1R |= (1U << 0U);
+    else
+        s_can->FFA1R &= ~(1U << 0U);
+
+    // Accept all standard and extended identifiers
+    s_can->sFilterRegister[0].FR1 = 0U;
+    s_can->sFilterRegister[0].FR2 = 0U;
+
+    // Activate filter bank 0
+    s_can->FA1R |= (1U << 0U);
+
+    // Leave filter initialization mode
+    s_can->FMR &= ~(1U << 0U);
+
+    return OK;
 }
 
 status can_transmit(const frame_t *frame){
@@ -351,6 +379,200 @@ void CAN1_RX0_IRQHandler(void)
         s_can->RF0R = CAN_RF0R_FOVR0;
     }
 }
+
+status can_get_error_status(can_error_status_t *out)
+{
+    if (s_can == NULL)
+        return CAN_ERR_NOT_INITIALISED;
+
+    if (out == NULL)
+        return INVALID_PARAM;
+
+    // Read ESR once to obtain a consistent snapshot.
+    uint32_t esr = s_can->ESR;
+
+    out->raw_esr = esr;
+
+    // Error counters
+    out->transmit_error_count = (uint8_t)((esr >> 16U) & 0xFFU);
+    out->receive_error_count  = (uint8_t)((esr >> 8U) & 0xFFU);
+
+    // Last Error Code
+    out->last_error_code = (uint8_t)((esr >> 4U) & 0x07U);
+
+    // Error status flags
+    out->error_warning = ((esr & (1U << 0U)) != 0U);
+    out->error_passive  = ((esr & (1U << 1U)) != 0U);
+    out->bus_off        = ((esr & (1U << 2U)) != 0U);
+
+    return OK;
+}
+
+status can_recover_from_bus_off(void)
+{
+    status st;
+    uint32_t esr;
+
+    // 1. Check peripheral initialisation
+    if (s_can == NULL)
+    {
+        return CAN_ERR_NOT_INITIALISED;
+    }
+
+    // 2. Manual recovery is only allowed when ABOM = 0
+    if (s_auto_bus_off_recovery)
+    {
+        return CAN_ERR_AUTO_RECOVERY_ENABLED;
+    }
+
+    // 3. Check whether controller is actually bus-off
+    esr = s_can->ESR;
+
+    if ((esr & CAN_ESR_BOFF) == 0U)
+    {
+        return CAN_ERR_NOT_BUS_OFF;
+    }
+
+    // 4. Request initialization mode
+    s_can->MCR |= CAN_MCR_INRQ;
+
+    st = can_wait_flag(
+        &s_can->MSR,
+        CAN_MSR_INAK,
+        true,
+        CAN_WAIT_TIMEOUT_ITER
+    );
+
+    if (st != OK)
+    {
+        return st;
+    }
+
+    // 5. Request normal operation
+    s_can->MCR &= ~CAN_MCR_INRQ;
+
+    st = can_wait_flag(
+        &s_can->MSR,
+        CAN_MSR_INAK,
+        false,
+        CAN_WAIT_TIMEOUT_ITER
+    );
+
+    if (st != OK)
+    {
+        return st;
+    }
+
+    // 6. Recovery sequence is now handled by hardware.
+    // Do not wait here for BOFF to clear.
+
+    return OK;
+}
+
+static uint32_t can_filter_encode_id(uint32_t id, bool extended)
+{
+    if (extended)
+    {
+        return ((id & 0x1FFFFFFFU) << 3U) | CAN_FILTER_IDE_BIT;
+    }
+
+    return ((id & 0x7FFU) << 21U);
+}
+
+
+
+// static uint32_t can_filter_encode_id(uint32_t id, bool extended)
+// {
+//     if (extended)
+//     {
+//         return ((id & 0x1FFFFFFFU) << 3U) |
+//                CAN_FILTER_IDE_BIT;
+//     }
+
+//     return (id & 0x7FFU) << 21U;
+// }
+
+// status can_filter_config(const can_filter_config_t *cfg)
+// {
+//     uint32_t bank_mask;
+//     uint32_t filter_id1;
+//     uint32_t filter_id2;
+
+//     if (s_can == NULL)
+//         return CAN_ERR_NOT_INITIALISED;
+
+//     if (cfg == NULL)
+//         return INVALID_PARAM;
+
+//     if ((cfg->bank >= CAN_FILTER_BANK_COUNT) ||
+//         (cfg->fifo > 1U) ||
+//         ((cfg->mode != CAN_FILTER_MASK) &&
+//          (cfg->mode != CAN_FILTER_LIST)))
+//         return INVALID_PARAM;
+
+//     if (cfg->extended)
+//     {
+//         if ((cfg->id1 > 0x1FFFFFFFU) ||
+//             (cfg->id2 > 0x1FFFFFFFU))
+//             return INVALID_PARAM;
+//     }
+//     else
+//     {
+//         if ((cfg->id1 > 0x7FFU) ||
+//             (cfg->id2 > 0x7FFU))
+//             return INVALID_PARAM;
+//     }
+
+//     filter_id1 = can_filter_encode_id(cfg->id1, cfg->extended);
+
+//     if (cfg->mode == CAN_FILTER_MASK)
+//     {
+//         if (cfg->extended)
+//         {
+//             filter_id2 =
+//                 ((cfg->id2 & 0x1FFFFFFFU) << 3U) |
+//                 CAN_FILTER_IDE_BIT;
+//         }
+//         else
+//         {
+//             filter_id2 =
+//                 ((cfg->id2 & 0x7FFU) << 21U) |
+//                 CAN_FILTER_IDE_BIT;
+//         }
+//     }
+//     else
+//     {
+//         filter_id2 = can_filter_encode_id(cfg->id2, cfg->extended);
+//     }
+
+//     bank_mask = (1U << cfg->bank);
+
+//     s_can->FMR |= CAN_FILTER_FINIT;
+
+//     s_can->FA1R &= ~bank_mask;
+
+//     s_can->FS1R |= bank_mask;
+
+//     if (cfg->mode == CAN_FILTER_LIST)
+//         s_can->FM1R |= bank_mask;
+//     else
+//         s_can->FM1R &= ~bank_mask;
+
+//     if (cfg->fifo == 1U)
+//         s_can->FFA1R |= bank_mask;
+//     else
+//         s_can->FFA1R &= ~bank_mask;
+
+//     s_can->sFilterRegister[cfg->bank].FR1 = filter_id1;
+//     s_can->sFilterRegister[cfg->bank].FR2 = filter_id2;
+
+//     s_can->FA1R |= bank_mask;
+
+//     s_can->FMR &= ~CAN_FILTER_FINIT;
+
+//     return OK;
+// }
+
 
 
 
