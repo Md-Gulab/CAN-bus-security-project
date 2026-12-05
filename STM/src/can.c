@@ -359,9 +359,9 @@ void CAN1_RX0_IRQHandler(void)
 
         // Extract one frame and release hardware FIFO entry
         if (can_receive(0U, &received_frame) != OK)
-            received_frame.time_stamps = ts;
             break;
 
+        received_frame.time_stamps = ts;
         s_rx_stats.rx_frames++;
 
         // Push complete frame into software ring buffer
