@@ -311,6 +311,24 @@ static void print_can_statistics(void)
             uart2_puts("\r\n  Avg interval: ");
             uart2_dec64(avg);
             uart2_puts(" us");
+            uart2_puts("\r\n  Baseline samples: ");
+            uart2_dec(s->baseline_sample_count);
+
+            uart2_puts("\r\n  Baseline period: ");
+
+            if (s->baseline_ready)
+            {
+                uart2_dec(s->baseline_period_us);
+                uart2_puts(" us");
+
+                uart2_puts("\r\n  Baseline status: READY");
+            }
+            else
+            {
+                uart2_puts("LEARNING");
+
+                uart2_puts("\r\n  Baseline status: LEARNING");
+            }
         }
         else
         {
