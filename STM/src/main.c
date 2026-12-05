@@ -5,15 +5,17 @@
 #include "stm32f446xx.h"
 #include "can_types.h"
 #include "can.h"
+#include "can_monitor.h"
+
+/* 0 = normal mode (acknowledges frames, never transmits)
+ * 1 = silent mode (needs a THIRD node on the bus to acknowledge) */
+#define MONITOR_SILENT 0
 
 /* ============================================================
  * GLOBALS (kept global so GDB can always print them)
  * ============================================================ */
 
-volatile status   g_st_init;
-volatile status   g_st_filter;
-volatile status   g_st_irq;
-volatile status   g_st_start;
+volatile status   g_st_monitor;
 volatile uint32_t g_rx_count = 0U;
 
 static volatile uint32_t g_millis = 0U;
@@ -107,32 +109,8 @@ static uint32_t millis(void)
 
 
 /* ============================================================
- * CAN CONFIGURATION
- * Wiring must match: transceiver RX -> PB8, transceiver TX -> PB9
- * ============================================================ */
-
-static can_config_t can_cfg =
-{
-    CAN_INSTANCE_1,
-    CAN_PINS_PB8_PB9,
-    16000000U,          /* PCLK1 (HSI, no PLL)           */
-    500000U,            /* bitrate                       */
-    625U,               /* sample point: 62.5 %          */
-    CAN_MODE_NORMAL,
-    true,               /* automatic retransmission      */
-    false,              /* automatic bus-off recovery    */
-    false,              /* TX priority by request order  */
-    false,              /* RX FIFO locked mode           */
-    false,              /* time-triggered mode           */
-    false,              /* automatic wake-up             */
-    false               /* debug freeze                  */
-};
-
-
-/* ============================================================
  * ERROR + BUS-OFF MONITOR
- * Checked every 250 ms, but a line is printed only when
- * something changed, so the frame log stays readable.
+ * Checked every 250 ms; a line is printed only on change.
  * ============================================================ */
 
 static void can_status_monitor(void)
@@ -198,8 +176,12 @@ static void can_status_monitor(void)
 
 
 /* ============================================================
- * PRINT ONE RECEIVED FRAME
+ * PRINT ONE RECEIVED FRAME WITH ITS TIMESTAMP
+ * t  = microseconds since the timer started
+ * dt = microseconds since the previous frame
  * ============================================================ */
+
+static uint32_t last_frame_us = 0U;
 
 static void print_can_frame(const frame_t *frame, uint32_t number)
 {
@@ -208,12 +190,14 @@ static void print_can_frame(const frame_t *frame, uint32_t number)
         return;
     }
 
-    uart2_puts("#");
-    uart2_dec(number);
-    uart2_puts(" RX ID=0x");
-    uart2_hex(frame->ID, frame->extended ? 8U : 3U);
-    uart2_puts(" DLC=");
-    uart2_hex(frame->len, 1U);
+    uint32_t dt = frame->time_stamps - last_frame_us;   /* unsigned: wrap-safe */
+    last_frame_us = frame->time_stamps;
+
+    uart2_puts("#");        uart2_dec(number);
+    uart2_puts(" t=");      uart2_dec(frame->time_stamps);
+    uart2_puts("us dt=");   uart2_dec(dt);
+    uart2_puts("us ID=0x"); uart2_hex(frame->ID, frame->extended ? 8U : 3U);
+    uart2_puts(" DLC=");    uart2_hex(frame->len, 1U);
     uart2_puts(" DATA:");
 
     for (uint8_t i = 0U; i < frame->len; i++)
@@ -238,31 +222,19 @@ int main(void)
     systick_init();
     uart2_init();
 
-    uart2_puts("\r\nSTM32 CAN RECEIVER STARTING\r\n");
+    uart2_puts("\r\nSTM32 CAN MONITOR STARTING\r\n");
 
-    /* 1. Initialise CAN (stays in init mode) */
-    g_st_init = can_init(&can_cfg);
-    if (g_st_init != OK) { halt_with("CAN INIT FAILED"); }
-    uart2_puts("CAN INIT OK\r\n");
+    /* timer + CAN init + accept-all filter + RX interrupt + start */
+    g_st_monitor = can_monitor_start(MONITOR_SILENT);
+    if (g_st_monitor != OK)
+    {
+        uart2_puts("MONITOR START FAILED at step ");
+        uart2_dec(g_monitor_step);
+        halt_with(" (check wiring, power, termination)");
+    }
 
-    /* 2. Accept every frame on FIFO0 */
-    g_st_filter = can_filter_accept_all(0U);
-    if (g_st_filter != OK) { halt_with("CAN FILTER FAILED"); }
-    uart2_puts("CAN FILTER OK (accept all, FIFO0)\r\n");
+    uart2_puts("MONITOR RUNNING\r\n");
 
-    /* 3. Enable the FIFO0 receive interrupt */
-    g_st_irq = can_rx_interrupt_enable(5U);
-    if (g_st_irq != OK) { halt_with("CAN RX INTERRUPT FAILED"); }
-    uart2_puts("CAN RX INTERRUPT OK\r\n");
-
-    /* 4. Leave init mode and join the bus */
-    g_st_start = can_start();
-    if (g_st_start != OK) { halt_with("CAN START FAILED (check wiring, power, termination)"); }
-    uart2_puts("CAN START OK\r\n");
-
-    uart2_puts("Waiting for CAN frames...\r\n");
-
-    /* 5. Main loop */
     while (1)
     {
         /* drain the software ring buffer filled by the RX interrupt */

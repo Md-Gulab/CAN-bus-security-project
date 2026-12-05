@@ -204,9 +204,10 @@ status can_transmit(const frame_t *frame){
                     j++ ;
                 }        
             }
-            s_can->sTxMailBox[mb].TIR |= 1U ;   
+            s_can->sTxMailBox[mb].TIR |= 1U ;  
+            return OK ; 
         }
-        return OK ;
+        
     }
     return CAN_ERR_NO_FREE_MAILBOX ;
 }
@@ -349,6 +350,8 @@ void CAN1_RX0_IRQHandler(void)
     if (s_can == NULL)
         return;
 
+    uint32_t ts = timestamp_us();
+
     // Drain all pending messages from hardware FIFO0
     while (can_rx_pending(0U) > 0U)
     {
@@ -356,6 +359,7 @@ void CAN1_RX0_IRQHandler(void)
 
         // Extract one frame and release hardware FIFO entry
         if (can_receive(0U, &received_frame) != OK)
+            received_frame.time_stamps = ts;
             break;
 
         s_rx_stats.rx_frames++;
