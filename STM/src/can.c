@@ -7,6 +7,7 @@
 #include "can_timing.h"
 #include "can_util.h"
 #include "ringbuf.h"
+#include "timestamp.h"
 
 #define CAN_FILTER_BANK_COUNT    14U
 #define CAN_FILTER_FINIT         (1U << 0U)

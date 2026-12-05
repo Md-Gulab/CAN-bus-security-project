@@ -44,7 +44,7 @@ typedef struct  FRAME{
     bool remote             ; // data(0) or remote(1)
     uint8_t len             ; // 0-8
     uint8_t data[8]         ; // actual data
-    uint8_t time_stamps     ; // the time frame was sent
+    uint32_t time_stamps     ; // the time frame was sent
     uint8_t matched_fil_idx ; // index of filter
     uint8_t FIFO_number     ; // 0-x(8)
 }frame_t;
@@ -87,7 +87,7 @@ void can_get_rx_stats(can_rx_stats_t *stats);
 
 
                                  
-static void can_gpio_af(GPIO_TypeDef *port, uint32_t pin, uint32_t af, uint32_t pupd) ;  
+// static void can_gpio_af(GPIO_TypeDef *port, uint32_t pin, uint32_t af, uint32_t pupd) ;  
 
 status can_init(const can_config_t *cfg) ;
 status can_get_error_status(can_error_status_t *out);
