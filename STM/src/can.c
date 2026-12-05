@@ -345,26 +345,27 @@ bool can_rx_pop(frame_t *frame)
 }
 
 
+
 void CAN1_RX0_IRQHandler(void)
 {
     if (s_can == NULL)
         return;
 
-    uint32_t ts = timestamp_us();
-
-    // Drain all pending messages from hardware FIFO0
+    /* Drain all pending messages from hardware FIFO0 */
     while (can_rx_pending(0U) > 0U)
     {
         frame_t received_frame;
 
-        // Extract one frame and release hardware FIFO entry
+        /* Extract one frame and release hardware FIFO entry */
         if (can_receive(0U, &received_frame) != OK)
             break;
 
-        received_frame.time_stamps = ts;
+        /* Capture a separate timestamp for each received frame */
+        received_frame.time_stamps = timestamp_us();
+
         s_rx_stats.rx_frames++;
 
-        // Push complete frame into software ring buffer
+        /* Push complete frame into software ring buffer */
         if (RingBuffer_Push(&s_rx_buffer, &received_frame))
         {
             s_rx_stats.queued_frames++;
@@ -375,15 +376,16 @@ void CAN1_RX0_IRQHandler(void)
         }
     }
 
-    // Check hardware FIFO0 overrun.
+    /* Check hardware FIFO0 overrun */
     if (s_can->RF0R & CAN_RF0R_FOVR0)
     {
         s_rx_stats.fifo_overruns++;
 
-        // FOVR0 is cleared by writing 1.
+        /* FOVR0 is cleared by writing 1 */
         s_can->RF0R = CAN_RF0R_FOVR0;
     }
 }
+
 
 status can_get_error_status(can_error_status_t *out)
 {

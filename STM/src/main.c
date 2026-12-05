@@ -6,6 +6,7 @@
 #include "can_types.h"
 #include "can.h"
 #include "can_monitor.h"
+#include "can_stats.h"
 
 /* 0 = normal mode (acknowledges frames, never transmits)
  * 1 = silent mode (needs a THIRD node on the bus to acknowledge) */
@@ -209,6 +210,82 @@ static void print_can_frame(const frame_t *frame, uint32_t number)
     uart2_puts("\r\n");
 }
 
+static void uart2_dec64(uint64_t value)
+{
+    char buf[20];
+    uint8_t n = 0U;
+
+    do
+    {
+        buf[n++] = (char)('0' + (value % 10U));
+        value /= 10U;
+    }
+    while (value != 0U);
+
+    while (n > 0U)
+    {
+        uart2_putc(buf[--n]);
+    }
+}
+
+static void print_can_statistics(void)
+{
+    uart2_puts("\r\n========== CAN STATISTICS ==========\r\n");
+
+    for (uint8_t i = 0U; i < can_stats_get_count(); i++)
+    {
+        const can_id_stats_t *s = can_stats_get(i);
+
+        if (s == NULL)
+        {
+            continue;
+        }
+
+        uart2_puts("ID: 0x");
+        uart2_hex(s->id, s->extended ? 8U : 3U);
+
+        uart2_puts(s->extended ? " EXT" : " STD");
+
+        uart2_puts(" Frames: ");
+        uart2_dec64(s->frame_count);
+
+        uart2_puts(" DLC: ");
+        uart2_dec(s->last_dlc);
+
+        if (s->interval_count > 0U)
+        {
+            uint64_t avg =
+                s->interval_sum_us / s->interval_count;
+
+            uart2_puts("\r\n  Min interval: ");
+            uart2_dec(s->min_interval_us);
+            uart2_puts(" us");
+
+            uart2_puts("\r\n  Max interval: ");
+            uart2_dec(s->max_interval_us);
+            uart2_puts(" us");
+
+            uart2_puts("\r\n  Avg interval: ");
+            uart2_dec64(avg);
+            uart2_puts(" us");
+        }
+        else
+        {
+            uart2_puts("\r\n  Waiting for another frame");
+        }
+
+        uart2_puts("\r\n------------------------------------\r\n");
+    }
+
+    uart2_puts("Tracked IDs: ");
+    uart2_dec(can_stats_get_count());
+
+    uart2_puts("\r\nTable full events: ");
+    uart2_dec(can_stats_get_table_full_count());
+
+    uart2_puts("\r\n====================================\r\n");
+}
+
 
 /* ============================================================
  * MAIN
@@ -218,6 +295,8 @@ int main(void)
 {
     frame_t  rx;
     uint32_t last_check = 0U;
+
+    uint32_t last_stats_print = 0U;
 
     systick_init();
     uart2_init();
@@ -235,14 +314,20 @@ int main(void)
 
     uart2_puts("MONITOR RUNNING\r\n");
 
+    can_stats_init();
+    uart2_puts("CAN STATISTICS INITIALIZED\r\n");
+
     while (1)
     {
         /* drain the software ring buffer filled by the RX interrupt */
         while (can_rx_pop(&rx))
         {
             g_rx_count++;
+            can_stats_update(&rx);
             print_can_frame(&rx, g_rx_count);
         }
+
+
 
         /* error and bus-off status, every 250 ms */
         uint32_t t = millis();
@@ -251,5 +336,13 @@ int main(void)
             last_check = t;
             can_status_monitor();
         }
+
+        //uint32_t t = millis();
+
+    if ((t - last_stats_print) >= 1000U)
+    {
+        last_stats_print = t;
+        print_can_statistics();
+    }
     }
 }
