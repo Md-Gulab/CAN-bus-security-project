@@ -7,6 +7,7 @@
 #include "can.h"
 
 #define CAN_STATS_MAX_IDS 16U
+#define CAN_STATS_BASELINE_SAMPLES 100U
 
 typedef struct
 {
@@ -27,6 +28,12 @@ typedef struct
 
     uint64_t interval_sum_us;
     uint64_t interval_count;
+
+    // Timing baseline learning 
+    uint64_t baseline_sum_us;
+    uint32_t baseline_period_us;
+    uint16_t baseline_sample_count;
+    bool     baseline_ready;
 
 } can_id_stats_t;
 

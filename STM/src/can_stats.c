@@ -28,6 +28,10 @@ void can_stats_init(void)
         s_id_stats[i].max_interval_us       = 0U;
         s_id_stats[i].interval_sum_us       = 0U;
         s_id_stats[i].interval_count        = 0U;
+        s_id_stats[i].baseline_sum_us       = 0U;
+        s_id_stats[i].baseline_period_us    = 0U;
+        s_id_stats[i].baseline_sample_count = 0U;
+        s_id_stats[i].baseline_ready        = false;
     }
 
     s_tracked_count = 0U;
@@ -73,6 +77,11 @@ static can_id_stats_t *allocate_id(uint32_t id, bool extended)
             entry->interval_count       = 0U;
 
             s_tracked_count++;
+
+            entry->baseline_sum_us       = 0U;
+            entry->baseline_period_us    = 0U;
+            entry->baseline_sample_count = 0U;
+            entry->baseline_ready        = false;
 
             return entry;
         }
@@ -150,6 +159,25 @@ bool can_stats_update(const frame_t *frame){
     /* Update average interval accumulators */
     entry->interval_sum_us += delta_us;
     entry->interval_count++;
+
+            /*
+        * Learn normal transmission period.
+        * Collect the first 100 valid intervals for this CAN ID.
+        */
+        if (!entry->baseline_ready)
+        {
+            entry->baseline_sum_us += delta_us;
+            entry->baseline_sample_count++;
+
+            if (entry->baseline_sample_count >= CAN_STATS_BASELINE_SAMPLES)
+            {
+                entry->baseline_period_us =
+                    (uint32_t)(entry->baseline_sum_us /
+                            entry->baseline_sample_count);
+
+                entry->baseline_ready = true;
+            }
+        }
 
     /* Update previous timestamps */
     entry->last_can_timestamp = frame->can_timestamp;
