@@ -317,6 +317,24 @@ int main(void)
     can_stats_init();
     uart2_puts("CAN STATISTICS INITIALIZED\r\n");
 
+    can_filter_config_t filter = {
+    .bank     = 0U,
+    .fifo     = 0U,
+    .mode     = CAN_FILTER_MASK,
+    .scale    = CAN_FILTER_SCALE_32,
+    .extended = false,
+    .id1      = 0x321U,
+    .id2      = 0x7FFU,
+    .enable   = true
+    };
+
+    status filter_status = can_filter_config(&filter);
+
+    if (filter_status != OK)
+    {
+        halt_with("CAN FILTER CONFIG FAILED");
+    }
+
     while (1)
     {
         /* drain the software ring buffer filled by the RX interrupt */

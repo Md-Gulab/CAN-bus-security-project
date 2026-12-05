@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
+
 #include "can_types.h" 
 #include "can.h"
 #include "stm32f446xx.h"
@@ -476,109 +477,247 @@ status can_recover_from_bus_off(void)
     return OK;
 }
 
-static uint32_t can_filter_encode_id(uint32_t id, bool extended)
+
+/* Encode a CAN identifier into bxCAN's 32-bit filter format. */
+static uint32_t can_filter_encode_32(uint32_t id, bool extended)
 {
     if (extended)
     {
-        return ((id & 0x1FFFFFFFU) << 3U) | CAN_FILTER_IDE_BIT;
+        return ((id & 0x1FFFFFFFU) << 3U) |
+               CAN_FILTER_IDE_BIT;
     }
 
-    return ((id & 0x7FFU) << 21U);
+    return (id & 0x7FFU) << 21U;
 }
 
 
+/*
+ * Encode a CAN identifier into bxCAN's 16-bit filter format.
+ *
+ * Standard:
+ *   STID[10:0] -> bits 15:5
+ *
+ * Extended:
+ *   ID[28:18]  -> bits 15:5
+ *   ID[17:15]  -> bits 2:0
+ *   IDE        -> bit 3
+ *
+ * NOTE: 16-bit extended filters can only compare 14 identifier bits.
+ */
+static uint16_t can_filter_encode_16(uint32_t id, bool extended)
+{
+    if (extended)
+    {
+        return (uint16_t)(
+            (((id >> 18U) & 0x7FFU) << 5U) |
+            ((id >> 15U) & 0x07U) |
+            (1U << 3U)
+        );
+    }
 
-// static uint32_t can_filter_encode_id(uint32_t id, bool extended)
-// {
-//     if (extended)
-//     {
-//         return ((id & 0x1FFFFFFFU) << 3U) |
-//                CAN_FILTER_IDE_BIT;
-//     }
+    return (uint16_t)((id & 0x7FFU) << 5U);
+}
 
-//     return (id & 0x7FFU) << 21U;
-// }
 
-// status can_filter_config(const can_filter_config_t *cfg)
-// {
-//     uint32_t bank_mask;
-//     uint32_t filter_id1;
-//     uint32_t filter_id2;
+/* Encode a mask using the same identifier layout. */
+static uint32_t can_filter_encode_mask_32(
+    uint32_t mask,
+    bool extended)
+{
+    uint32_t encoded;
 
-//     if (s_can == NULL)
-//         return CAN_ERR_NOT_INITIALISED;
+    if (extended)
+    {
+        encoded = ((mask & 0x1FFFFFFFU) << 3U);
+    }
+    else
+    {
+        encoded = ((mask & 0x7FFU) << 21U);
+    }
 
-//     if (cfg == NULL)
-//         return INVALID_PARAM;
+    /* Always compare IDE so standard and extended frames differ. */
+    encoded |= CAN_FILTER_IDE_BIT;
 
-//     if ((cfg->bank >= CAN_FILTER_BANK_COUNT) ||
-//         (cfg->fifo > 1U) ||
-//         ((cfg->mode != CAN_FILTER_MASK) &&
-//          (cfg->mode != CAN_FILTER_LIST)))
-//         return INVALID_PARAM;
+    return encoded;
+}
 
-//     if (cfg->extended)
-//     {
-//         if ((cfg->id1 > 0x1FFFFFFFU) ||
-//             (cfg->id2 > 0x1FFFFFFFU))
-//             return INVALID_PARAM;
-//     }
-//     else
-//     {
-//         if ((cfg->id1 > 0x7FFU) ||
-//             (cfg->id2 > 0x7FFU))
-//             return INVALID_PARAM;
-//     }
 
-//     filter_id1 = can_filter_encode_id(cfg->id1, cfg->extended);
+/* 16-bit mask encoding. */
+static uint16_t can_filter_encode_mask_16(
+    uint32_t mask,
+    bool extended)
+{
+    uint16_t encoded;
 
-//     if (cfg->mode == CAN_FILTER_MASK)
-//     {
-//         if (cfg->extended)
-//         {
-//             filter_id2 =
-//                 ((cfg->id2 & 0x1FFFFFFFU) << 3U) |
-//                 CAN_FILTER_IDE_BIT;
-//         }
-//         else
-//         {
-//             filter_id2 =
-//                 ((cfg->id2 & 0x7FFU) << 21U) |
-//                 CAN_FILTER_IDE_BIT;
-//         }
-//     }
-//     else
-//     {
-//         filter_id2 = can_filter_encode_id(cfg->id2, cfg->extended);
-//     }
+    if (extended)
+    {
+        encoded = (uint16_t)(
+            (((mask >> 18U) & 0x7FFU) << 5U) |
+            ((mask >> 15U) & 0x07U)
+        );
+    }
+    else
+    {
+        encoded = (uint16_t)((mask & 0x7FFU) << 5U);
+    }
 
-//     bank_mask = (1U << cfg->bank);
+    /* Compare IDE. */
+    encoded |= (1U << 3U);
 
-//     s_can->FMR |= CAN_FILTER_FINIT;
+    return encoded;
+}
 
-//     s_can->FA1R &= ~bank_mask;
 
-//     s_can->FS1R |= bank_mask;
+status can_filter_config(const can_filter_config_t *cfg)
+{
+    uint32_t bank_mask;
 
-//     if (cfg->mode == CAN_FILTER_LIST)
-//         s_can->FM1R |= bank_mask;
-//     else
-//         s_can->FM1R &= ~bank_mask;
+    if (s_can == NULL)
+        return CAN_ERR_NOT_INITIALISED;
 
-//     if (cfg->fifo == 1U)
-//         s_can->FFA1R |= bank_mask;
-//     else
-//         s_can->FFA1R &= ~bank_mask;
+    if (cfg == NULL)
+        return INVALID_PARAM;
 
-//     s_can->sFilterRegister[cfg->bank].FR1 = filter_id1;
-//     s_can->sFilterRegister[cfg->bank].FR2 = filter_id2;
+    if ((cfg->bank >= CAN_FILTER_BANK_COUNT) ||
+        (cfg->fifo > 1U))
+        return INVALID_PARAM;
 
-//     s_can->FA1R |= bank_mask;
+    if ((cfg->mode != CAN_FILTER_MASK) &&
+        (cfg->mode != CAN_FILTER_LIST))
+        return INVALID_PARAM;
 
-//     s_can->FMR &= ~CAN_FILTER_FINIT;
+    if ((cfg->scale != CAN_FILTER_SCALE_16) &&
+        (cfg->scale != CAN_FILTER_SCALE_32))
+        return INVALID_PARAM;
 
-//     return OK;
-// }
+    /* Validate identifiers according to frame format. */
+    if (cfg->extended)
+    {
+        if ((cfg->id1 > 0x1FFFFFFFU) ||
+            (cfg->id2 > 0x1FFFFFFFU))
+            return INVALID_PARAM;
+    }
+    else
+    {
+        if ((cfg->id1 > 0x7FFU) ||
+            (cfg->id2 > 0x7FFU))
+            return INVALID_PARAM;
+    }
+
+    bank_mask = (1U << cfg->bank);
+
+    /*
+     * Enter filter initialization mode.
+     * Preserve the existing CAN1/CAN2 bank split.
+     */
+    s_can->FMR |= CAN_FILTER_FINIT;
+
+    /* Disable the bank before modifying its registers. */
+    s_can->FA1R &= ~bank_mask;
+
+    /* Configure filter scale. */
+    if (cfg->scale == CAN_FILTER_SCALE_32)
+        s_can->FS1R |= bank_mask;
+    else
+        s_can->FS1R &= ~bank_mask;
+
+    /* Configure mask/list mode. */
+    if (cfg->mode == CAN_FILTER_LIST)
+        s_can->FM1R |= bank_mask;
+    else
+        s_can->FM1R &= ~bank_mask;
+
+    /* Configure FIFO assignment. */
+    if (cfg->fifo == 1U)
+        s_can->FFA1R |= bank_mask;
+    else
+        s_can->FFA1R &= ~bank_mask;
+
+
+    if (cfg->scale == CAN_FILTER_SCALE_32)
+    {
+        uint32_t filter_id1;
+        uint32_t filter_id2;
+
+        filter_id1 = can_filter_encode_32(
+            cfg->id1,
+            cfg->extended
+        );
+
+        if (cfg->mode == CAN_FILTER_MASK)
+        {
+            filter_id2 = can_filter_encode_mask_32(
+                cfg->id2,
+                cfg->extended
+            );
+        }
+        else
+        {
+            filter_id2 = can_filter_encode_32(
+                cfg->id2,
+                cfg->extended
+            );
+        }
+
+        s_can->sFilterRegister[cfg->bank].FR1 = filter_id1;
+        s_can->sFilterRegister[cfg->bank].FR2 = filter_id2;
+    }
+    else
+    {
+        uint16_t id1;
+        uint16_t id2;
+
+        id1 = can_filter_encode_16(
+            cfg->id1,
+            cfg->extended
+        );
+
+        if (cfg->mode == CAN_FILTER_MASK)
+        {
+            uint16_t mask = can_filter_encode_mask_16(
+                cfg->id2,
+                cfg->extended
+            );
+
+            /*
+             * Two 16-bit identifier/mask pairs.
+             * Duplicate the pair to make both slots equivalent.
+             */
+            s_can->sFilterRegister[cfg->bank].FR1 =
+                ((uint32_t)mask << 16U) | id1;
+
+            s_can->sFilterRegister[cfg->bank].FR2 =
+                ((uint32_t)mask << 16U) | id1;
+        }
+        else
+        {
+            id2 = can_filter_encode_16(
+                cfg->id2,
+                cfg->extended
+            );
+
+            /*
+             * Four 16-bit list entries.
+             * Duplicate the two requested IDs.
+             */
+            s_can->sFilterRegister[cfg->bank].FR1 =
+                ((uint32_t)id2 << 16U) | id1;
+
+            s_can->sFilterRegister[cfg->bank].FR2 =
+                ((uint32_t)id2 << 16U) | id1;
+        }
+    }
+
+    /* Activate only if requested. */
+    if (cfg->enable)
+        s_can->FA1R |= bank_mask;
+
+    /* Leave filter initialization mode. */
+    s_can->FMR &= ~CAN_FILTER_FINIT;
+
+    return OK;
+}
+
 
 
 

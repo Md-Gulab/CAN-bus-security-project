@@ -45,18 +45,29 @@ typedef enum
     CAN_FILTER_LIST
 } can_filter_mode_t;
 
+typedef enum
+{
+    CAN_FILTER_SCALE_16 = 0U,
+    CAN_FILTER_SCALE_32
+} can_filter_scale_t;
+
 typedef struct
 {
     uint8_t bank;             // Filter bank: 0–13
     uint8_t fifo;             // 0 or 1
 
-    can_filter_mode_t mode;
+    can_filter_mode_t mode;   // MASK or LIST
+    can_filter_scale_t scale; // 16-bit or 32-bit
 
-    bool extended;            // false = 11-bit, true = 29-bit
+    bool extended;            // false = standard, true = extended
 
-    uint32_t id1;             // First identifier
-    uint32_t id2;             // Second identifier / mask
+    uint32_t id1;             // Identifier or identifier value
+    uint32_t id2;             // Mask in MASK mode; second ID in LIST mode
+
+    bool enable;              // Activate/deactivate this filter bank
 
 } can_filter_config_t;
+
+
 
 #endif
