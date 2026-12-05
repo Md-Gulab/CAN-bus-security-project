@@ -33,6 +33,9 @@ static void print_mcp_status(void)
     uart_print(" CANINTF: ");
     uart_print_hex8(mcp2515_read_reg(MCP_CANINTF));
 
+    uart_print(" TEC: ");
+    uart_print_hex8(mcp2515_read_reg(0x1C));
+
     uart_println("");
 }
 
