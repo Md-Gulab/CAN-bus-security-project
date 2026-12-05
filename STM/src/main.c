@@ -413,7 +413,7 @@ int main(void)
         {
             g_rx_count++;
             can_stats_update(&rx);
-            print_can_frame(&rx, g_rx_count);
+            //print_can_frame(&rx, g_rx_count);
         }
 
 
