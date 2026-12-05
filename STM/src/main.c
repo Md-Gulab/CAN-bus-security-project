@@ -182,23 +182,66 @@ static void can_status_monitor(void)
  * dt = microseconds since the previous frame
  * ============================================================ */
 
+// static uint32_t last_frame_us = 0U;
 static uint32_t last_frame_us = 0U;
+
+static uint16_t last_can_timestamp = 0U;
+static bool can_timestamp_valid = false;
 
 static void print_can_frame(const frame_t *frame, uint32_t number)
 {
     if (frame == NULL)
-    {
         return;
-    }
 
-    uint32_t dt = frame->time_stamps - last_frame_us;   /* unsigned: wrap-safe */
+    /* Software timestamp interval */
+    uint32_t sw_dt = frame->time_stamps - last_frame_us;
     last_frame_us = frame->time_stamps;
 
-    uart2_puts("#");        uart2_dec(number);
-    uart2_puts(" t=");      uart2_dec(frame->time_stamps);
-    uart2_puts("us dt=");   uart2_dec(dt);
-    uart2_puts("us ID=0x"); uart2_hex(frame->ID, frame->extended ? 8U : 3U);
-    uart2_puts(" DLC=");    uart2_hex(frame->len, 1U);
+    /* Hardware timestamp interval (16-bit wrap-safe) */
+    uint16_t hw_dt_ticks = 0U;
+    bool hw_dt_valid = can_timestamp_valid;
+
+    if (hw_dt_valid)
+    {
+        hw_dt_ticks =
+            (uint16_t)(frame->can_timestamp - last_can_timestamp);
+    }
+
+    last_can_timestamp = frame->can_timestamp;
+    can_timestamp_valid = true;
+
+    uart2_puts("#");
+    uart2_dec(number);
+
+    uart2_puts(" sw_t=");
+    uart2_dec(frame->time_stamps);
+
+    uart2_puts("us sw_dt=");
+    uart2_dec(sw_dt);
+    uart2_puts("us");
+
+    uart2_puts(" hw_t=0x");
+    uart2_hex(frame->can_timestamp, 4U);
+
+    uart2_puts(" hw_dt=");
+
+    if (hw_dt_valid)
+    {
+        /* 500 kbit/s = 2 us per CAN bit-time tick */
+        uart2_dec((uint32_t)hw_dt_ticks * 2U);
+        uart2_puts("us");
+    }
+    else
+    {
+        uart2_puts("FIRST");
+    }
+
+    uart2_puts(" ID=0x");
+    uart2_hex(frame->ID, frame->extended ? 8U : 3U);
+
+    uart2_puts(" DLC=");
+    uart2_hex(frame->len, 1U);
+
     uart2_puts(" DATA:");
 
     for (uint8_t i = 0U; i < frame->len; i++)

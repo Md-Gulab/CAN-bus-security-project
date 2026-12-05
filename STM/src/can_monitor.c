@@ -14,9 +14,13 @@ static can_config_t monitor_cfg =
     500000U,
     625U,
     CAN_MODE_NORMAL,     /* overwritten in can_monitor_start */
-    true,                /* automatic retransmission (unused: monitor never transmits) */
-    false,               /* manual bus-off recovery */
-    false, false, false, false, false
+    false,              /* Disable automatic retransmission (NART) */
+    false,              /* Manual bus-off recovery */
+    false,              /* TXFP */
+    false,              /* RX FIFO locked */
+    true,               /* Enable TTCM hardware timestamp */
+    false,              /* Auto wake-up */
+    false               /* Debug freeze */
 };
 
 

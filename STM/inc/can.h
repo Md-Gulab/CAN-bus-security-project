@@ -38,16 +38,19 @@ typedef struct {
     bool           debug_freeze;            // DBF 
 } can_config_t;
 
-typedef struct  FRAME{
-    uint32_t ID             ; // frame ID
-    bool extended           ; // standard(0->11 bit) or extended(1->29 bit)
-    bool remote             ; // data(0) or remote(1)
-    uint8_t len             ; // 0-8
-    uint8_t data[8]         ; // actual data
-    uint32_t time_stamps     ; // the time frame was sent
-    uint8_t matched_fil_idx ; // index of filter
-    uint8_t FIFO_number     ; // 0-x(8)
-}frame_t;
+typedef struct FRAME {
+    uint32_t ID;
+    bool extended;
+    bool remote;
+    uint8_t len;
+    uint8_t data[8];
+
+    uint16_t can_timestamp;
+    uint32_t time_stamps;
+
+    uint8_t matched_fil_idx;
+    uint8_t FIFO_number;
+} frame_t;
 
 typedef struct FILTER_CONFIG{ // bank number, scale (16/32-bit), mode (mask/list), FIFO assignment, ID1, ID2 or mask, ID type, frame type, enable flag
     uint8_t bank_no         ; // which bank ?

@@ -260,7 +260,8 @@ status can_receive(uint8_t fifo, frame_t *out){
 
     out->FIFO_number = fifo ;
     out->matched_fil_idx = (s_can->sFIFOMailBox[fifo].RDTR  >> 8) & 0xFF ;
-    out->time_stamps = s_can->sFIFOMailBox[fifo].RDTR >> 16 ;
+    out->can_timestamp =
+    (uint16_t)(s_can->sFIFOMailBox[fifo].RDTR >> 16);
 
     for(uint8_t i=0 ; i<8 ; i++){
         out->data[i] = 0 ;
