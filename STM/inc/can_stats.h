@@ -46,4 +46,8 @@ const can_id_stats_t *can_stats_get(uint8_t index);
 /* Number of frames/IDs rejected because the table was full */
 uint32_t can_stats_get_table_full_count(void);
 
+extern volatile uint32_t g_stats_update_calls;
+extern volatile uint32_t g_stats_allocation_failures;
+extern volatile uint32_t g_stats_successful_updates;
+
 #endif

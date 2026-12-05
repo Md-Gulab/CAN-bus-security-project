@@ -76,37 +76,22 @@ int main(void)
     uint32_t successes = 0U;
     uint32_t failures = 0U;
 
-    while (1)
+
+while (1)
+{
+    tx[0] = count++;
+    attempts++;
+
+    if (mcp2515_send_std(0x321U, tx, 4U))
     {
-        tx[0] = count++;
-
-        attempts++;
-
-        if (mcp2515_send_std(0x321U, tx, 4U))
-        {
-            successes++;
-        }
-        else
-        {
-            failures++;
-        }
-
-        if ((attempts % 20U) == 0U)
-        {
-            uart_print("\r\nAttempts: ");
-            uart_print_dec(attempts);
-
-            uart_print(" Success: ");
-            uart_print_dec(successes);
-
-            uart_print(" Failures: ");
-            uart_print_dec(failures);
-
-            uart_println("");
-
-            print_mcp_status();
-        }
-
-        _delay_ms(10);
+        successes++;
     }
+    else
+    {
+        failures++;
+    }
+
+    _delay_ms(10);
+}
+
 }

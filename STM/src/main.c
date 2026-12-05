@@ -272,9 +272,25 @@ static void print_can_statistics(void)
         else
         {
             uart2_puts("\r\n  Waiting for another frame");
+
+            uart2_puts("Update calls: ");
+        uart2_dec64(g_stats_update_calls);
+
+        uart2_puts("\r\nSuccessful updates: ");
+        uart2_dec64(g_stats_successful_updates);
+
+        uart2_puts("\r\nAllocation failures: ");
+        uart2_dec64(g_stats_allocation_failures);
+
+        uart2_puts("\r\nTracked IDs: ");
+        uart2_dec64(can_stats_get_count());
+
+        
         }
 
         uart2_puts("\r\n------------------------------------\r\n");
+
+
     }
 
     uart2_puts("Tracked IDs: ");
@@ -317,23 +333,7 @@ int main(void)
     can_stats_init();
     uart2_puts("CAN STATISTICS INITIALIZED\r\n");
 
-    can_filter_config_t filter = {
-    .bank     = 0U,
-    .fifo     = 0U,
-    .mode     = CAN_FILTER_MASK,
-    .scale    = CAN_FILTER_SCALE_32,
-    .extended = false,
-    .id1      = 0x321U,
-    .id2      = 0x7FFU,
-    .enable   = true
-    };
 
-    status filter_status = can_filter_config(&filter);
-
-    if (filter_status != OK)
-    {
-        halt_with("CAN FILTER CONFIG FAILED");
-    }
 
     while (1)
     {

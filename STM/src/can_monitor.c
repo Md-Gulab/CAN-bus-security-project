@@ -19,22 +19,48 @@ static can_config_t monitor_cfg =
     false, false, false, false, false
 };
 
+
 status can_monitor_start(bool silent)
 {
     status st;
 
     monitor_cfg.mode = silent ? CAN_MODE_SILENT : CAN_MODE_NORMAL;
 
-    g_monitor_step = 1U;  timestamp_init();            /* clock first, so no frame is unstamped */
+    /* Step 1: Start timestamp timer */
+    g_monitor_step = 1U;
+    timestamp_init();
 
-    g_monitor_step = 2U;  st = can_init(&monitor_cfg);
-    if (st != OK) { return st; }
+    /* Step 2: Initialize CAN peripheral */
+    g_monitor_step = 2U;
+    st = can_init(&monitor_cfg);
+    if (st != OK)
+        return st;
 
-    g_monitor_step = 3U;  st = can_filter_accept_all(0U);   /* FIFO0: nothing hidden */
-    if (st != OK) { return st; }
+    /* Step 3: Configure standard ID 0x321 filter */
+    g_monitor_step = 3U;
 
-    g_monitor_step = 4U;  st = can_rx_interrupt_enable(MONITOR_RX_IRQ_PRIORITY);
-    if (st != OK) { return st; }
+    const can_filter_config_t filter = {
+        .bank     = 0U,
+        .fifo     = 0U,
+        .mode     = CAN_FILTER_MASK,
+        .scale    = CAN_FILTER_SCALE_32,
+        .extended = false,
+        .id1      = 0x321U,
+        .id2      = 0x7FFU,
+        .enable   = true
+    };
 
-    g_monitor_step = 5U;  return can_start();
+    st = can_filter_config(&filter);
+    if (st != OK)
+        return st;
+
+    /* Step 4: Enable RX interrupt */
+    g_monitor_step = 4U;
+    st = can_rx_interrupt_enable(MONITOR_RX_IRQ_PRIORITY);
+    if (st != OK)
+        return st;
+
+    /* Step 5: Start CAN controller */
+    g_monitor_step = 5U;
+    return can_start();
 }

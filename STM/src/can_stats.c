@@ -7,6 +7,10 @@ static can_id_stats_t s_id_stats[CAN_STATS_MAX_IDS];
 static uint8_t  s_tracked_count = 0U;
 static uint32_t s_table_full_count = 0U;
 
+volatile uint32_t g_stats_update_calls = 0U;
+volatile uint32_t g_stats_allocation_failures = 0U;
+volatile uint32_t g_stats_successful_updates = 0U;
+
 
 void can_stats_init(void)
 {
@@ -79,8 +83,11 @@ static can_id_stats_t *allocate_id(uint32_t id, bool extended)
 
 bool can_stats_update(const frame_t *frame)
 {
+    g_stats_update_calls++;
+
     if (frame == NULL || frame->len > 8U)
     {
+        g_stats_allocation_failures++;
         return false;
     }
 
@@ -96,6 +103,11 @@ bool can_stats_update(const frame_t *frame)
         }
     }
 
+    if (entry != NULL && entry->frame_count == 0U)
+    {
+        /* First frame for this CAN ID */
+    }
+
     uint32_t now = frame->time_stamps;
 
     /* First frame for this CAN ID */
@@ -106,6 +118,7 @@ bool can_stats_update(const frame_t *frame)
         entry->last_dlc      = frame->len;
         entry->frame_count   = 1U;
 
+        g_stats_successful_updates++;
         return true;
     }
 
