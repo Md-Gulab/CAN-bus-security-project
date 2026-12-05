@@ -348,6 +348,16 @@ static void print_can_statistics(void)
 
         
         }
+        uart2_puts("\r\n  Early anomalies: ");
+        uart2_dec(s->early_anomaly_count);
+
+        uart2_puts("\r\n  Late anomalies: ");
+        uart2_dec(s->late_anomaly_count);
+
+        uart2_puts("\r\n  Total anomalies: ");
+        uart2_dec((uint32_t)(
+            s->early_anomaly_count + s->late_anomaly_count
+        ));
 
         uart2_puts("\r\n------------------------------------\r\n");
 
