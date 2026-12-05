@@ -32,6 +32,8 @@ void can_stats_init(void)
         s_id_stats[i].baseline_period_us    = 0U;
         s_id_stats[i].baseline_sample_count = 0U;
         s_id_stats[i].baseline_ready        = false;
+        s_id_stats[i].early_anomaly_count   = 0U;
+        s_id_stats[i].late_anomaly_count    = 0U;
     }
 
     s_tracked_count = 0U;
@@ -82,6 +84,8 @@ static can_id_stats_t *allocate_id(uint32_t id, bool extended)
             entry->baseline_period_us    = 0U;
             entry->baseline_sample_count = 0U;
             entry->baseline_ready        = false;
+            entry->early_anomaly_count   = 0U;
+            entry->late_anomaly_count    = 0U;
 
             return entry;
         }
@@ -166,6 +170,10 @@ bool can_stats_update(const frame_t *frame){
         */
         if (!entry->baseline_ready)
         {
+            /*
+            * Learn normal transmission period.
+            * Collect the first 100 intervals for this CAN ID.
+            */
             entry->baseline_sum_us += delta_us;
             entry->baseline_sample_count++;
 
@@ -176,6 +184,35 @@ bool can_stats_update(const frame_t *frame){
                             entry->baseline_sample_count);
 
                 entry->baseline_ready = true;
+            }
+        }
+        else
+        {
+            /*
+            * Timing anomaly detection.
+            * Compare incoming interval against learned baseline.
+            */
+            uint32_t early_limit =
+                (uint32_t)(((uint64_t)entry->baseline_period_us *
+                            (100U - CAN_STATS_TIMING_TOLERANCE_PERCENT)) / 100U);
+
+            uint32_t late_limit =
+                (uint32_t)(((uint64_t)entry->baseline_period_us *
+                            (100U + CAN_STATS_TIMING_TOLERANCE_PERCENT)) / 100U);
+
+            if (delta_us < early_limit)
+            {
+                if (entry->early_anomaly_count < UINT32_MAX)
+                {
+                    entry->early_anomaly_count++;
+                }
+            }
+            else if (delta_us > late_limit)
+            {
+                if (entry->late_anomaly_count < UINT32_MAX)
+                {
+                    entry->late_anomaly_count++;
+                }
             }
         }
 

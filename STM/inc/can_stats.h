@@ -8,6 +8,7 @@
 
 #define CAN_STATS_MAX_IDS 16U
 #define CAN_STATS_BASELINE_SAMPLES 100U
+#define CAN_STATS_TIMING_TOLERANCE_PERCENT 20U
 
 typedef struct
 {
@@ -34,6 +35,10 @@ typedef struct
     uint32_t baseline_period_us;
     uint16_t baseline_sample_count;
     bool     baseline_ready;
+    
+    // Timing anomaly counters
+    uint32_t early_anomaly_count;
+    uint32_t late_anomaly_count;
 
 } can_id_stats_t;
 
