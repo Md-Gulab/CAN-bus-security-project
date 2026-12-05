@@ -18,8 +18,9 @@ typedef struct
 
     uint64_t frame_count;
 
-    uint32_t first_seen_us;
-    uint32_t last_seen_us;
+    uint32_t first_seen_us;       // TIM2 timestamp, diagnostic
+    uint32_t last_seen_us;        // TIM2 timestamp, diagnostic
+    uint16_t last_can_timestamp;  // bxCAN hardware timestamp
 
     uint32_t min_interval_us;
     uint32_t max_interval_us;
