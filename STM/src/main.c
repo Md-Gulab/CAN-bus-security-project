@@ -84,6 +84,15 @@ static uint8_t payload_last_bad_index = 0xFFU;
 static uint8_t payload_last_expected = 0U;
 static uint8_t payload_last_actual = 0U;
 
+static bool previous_error_warning = false;
+static bool previous_error_passive = false;
+static bool previous_bus_off = false;
+
+static uint32_t error_warning_count = 0U;
+static uint32_t error_passive_count = 0U;
+static uint32_t bus_off_count = 0U;
+static uint32_t bus_off_recovery_count = 0U;
+
 /* ============================================================
  * CAN SEQUENCE ANOMALY DETECTION
  * Monitors DATA[0] of standard CAN ID 0x321
@@ -99,6 +108,37 @@ static uint32_t out_of_order_count = 0U;
 
 static uint8_t last_received_sequence = 0U;
 static uint8_t expected_sequence = 0U;
+
+static void monitor_can_error_state(void)
+{
+    can_error_status_t status;
+
+    can_get_error_status(&status);
+
+    if (status.error_warning && !previous_error_warning)
+    {
+        error_warning_count++;
+    }
+
+    if (status.error_passive && !previous_error_passive)
+    {
+        error_passive_count++;
+    }
+
+    if (status.bus_off && !previous_bus_off)
+    {
+        bus_off_count++;
+    }
+
+    if (!status.bus_off && previous_bus_off)
+    {
+        bus_off_recovery_count++;
+    }
+
+    previous_error_warning = status.error_warning;
+    previous_error_passive = status.error_passive;
+    previous_bus_off = status.bus_off;
+}
 
 
 /* Returns true when the payload is valid */
@@ -639,6 +679,34 @@ static void print_can_statistics(void)
         uart2_hex(expected_sequence, 2U);
     }
 
+    uart2_puts("\r\n========== CAN ERROR MONITOR ==========");
+
+    uart2_puts("\r\nError warning events: ");
+    uart2_dec(error_warning_count);
+
+    uart2_puts("\r\nError passive events: ");
+    uart2_dec(error_passive_count);
+
+    uart2_puts("\r\nBus-off events: ");
+    uart2_dec(bus_off_count);
+
+    uart2_puts("\r\nBus-off recovery events: ");
+    uart2_dec(bus_off_recovery_count);
+
+    can_error_status_t err_status;
+        can_get_error_status(&err_status);
+
+        uart2_puts("\r\nTEC: ");
+        uart2_dec(err_status.transmit_error_count);
+
+        uart2_puts("\r\nREC: ");
+        uart2_dec(err_status.receive_error_count);
+
+        uart2_puts("\r\nLEC: ");
+        uart2_dec(err_status.last_error_code);
+
+   
+
     uart2_puts("\r\n======================================\r\n");
 }
 
@@ -677,31 +745,32 @@ int main(void)
 
     while (1)
     {
+        monitor_can_error_state();
         /* drain the software ring buffer filled by the RX interrupt */
-    while (can_rx_pop(&rx))
-    {
-        g_rx_count++;
-        can_stats_update(&rx);
-
-        if (!is_expected_can_id(&rx))
+        while (can_rx_pop(&rx))
         {
-            if (unexpected_frame_count < UINT32_MAX)
+            g_rx_count++;
+            can_stats_update(&rx);
+
+            if (!is_expected_can_id(&rx))
             {
-                unexpected_frame_count++;
+                if (unexpected_frame_count < UINT32_MAX)
+                {
+                    unexpected_frame_count++;
+                }
+
+                unexpected_last_id = rx.ID;
+                unexpected_last_extended = rx.extended;
+            }
+            else
+            {
+                /* Validate payload only for authorized CAN IDs */
+                (void)validate_payload(&rx);
+                validate_sequence(&rx);
             }
 
-            unexpected_last_id = rx.ID;
-            unexpected_last_extended = rx.extended;
+            //print_can_frame(&rx, g_rx_count);
         }
-        else
-        {
-            /* Validate payload only for authorized CAN IDs */
-            (void)validate_payload(&rx);
-            validate_sequence(&rx);
-        }
-
-        //print_can_frame(&rx, g_rx_count);
-    }
 
 
 
