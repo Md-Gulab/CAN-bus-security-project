@@ -1,6 +1,7 @@
 
 #include "can_stats.h"
 #include <stddef.h>
+#include "security_log.h"
 
 static can_id_stats_t s_id_stats[CAN_STATS_MAX_IDS];
 
@@ -54,6 +55,28 @@ static can_id_stats_t *find_id(uint32_t id, bool extended)
     }
 
     return NULL;
+}
+
+static void log_timing_event(
+    security_event_type_t type,
+    const frame_t *frame,
+    uint32_t interval,
+    uint32_t baseline,
+    uint32_t threshold)
+{
+    security_event_t event = {0};
+
+    event.timestamp_us = frame->time_stamps;
+    event.type = type;
+    event.can_id = frame->ID;
+    event.has_can_id = true;
+    event.extended = frame->extended;
+
+    event.detail1 = interval;
+    event.detail2 = baseline;
+    event.detail3 = threshold;
+
+    (void)security_log_push(&event);
 }
 
 
@@ -200,20 +223,36 @@ bool can_stats_update(const frame_t *frame){
                 (uint32_t)(((uint64_t)entry->baseline_period_us *
                             (100U + CAN_STATS_TIMING_TOLERANCE_PERCENT)) / 100U);
 
-            if (delta_us < early_limit)
+if (delta_us < early_limit)
+{
+    if (entry->early_anomaly_count < UINT32_MAX)
+    {
+        entry->early_anomaly_count++;
+    }
+
+    log_timing_event(
+        SEC_EVENT_EARLY_FRAME,
+        frame,
+        delta_us,
+        entry->baseline_period_us,
+        early_limit
+    );
+}
+        else if (delta_us > late_limit)
+        {
+            if (entry->late_anomaly_count < UINT32_MAX)
             {
-                if (entry->early_anomaly_count < UINT32_MAX)
-                {
-                    entry->early_anomaly_count++;
-                }
+                entry->late_anomaly_count++;
             }
-            else if (delta_us > late_limit)
-            {
-                if (entry->late_anomaly_count < UINT32_MAX)
-                {
-                    entry->late_anomaly_count++;
-                }
-            }
+
+            log_timing_event(
+                SEC_EVENT_LATE_FRAME,
+                frame,
+                delta_us,
+                entry->baseline_period_us,
+                late_limit
+            );
+        }
         }
 
     /* Update previous timestamps */

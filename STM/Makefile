@@ -4,10 +4,10 @@ test: tests/testfiles/test_bit_timing.c src/can.c tests/unity/src/unity.c
 runtest: test_bit_timing.exe
 	./test_bit_timing.exe	
 
-build_can: src/main.c src/can.c src/can_timing.c src/can_util.c src/ringbuf.c src/can_monitor.c src/timestamp.c src/can_stats.c
+build_can: src/main.c src/can.c src/can_timing.c src/can_util.c src/ringbuf.c src/can_monitor.c src/timestamp.c src/can_stats.c src/security_log.c 
 	arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -g -O0 \
 	-DSTM32F446xx -Iinc -ICMSIS/Include -ICMSIS/Device/ST/STM32F4xx/Include \
-	src/main.c src/can.c src/can_timing.c src/can_util.c src/startup_stm32f446xx.s src/ringbuf.c src/can_monitor.c src/timestamp.c src/can_stats.c \
+	src/main.c src/can.c src/can_timing.c src/can_util.c src/startup_stm32f446xx.s src/ringbuf.c src/can_monitor.c src/timestamp.c src/can_stats.c src/security_log.c  \
 	-T linker.ld -Wl,--gc-sections --specs=nano.specs --specs=nosys.specs \
 	-o can_project.elf
 	arm-none-eabi-size can_project.elf

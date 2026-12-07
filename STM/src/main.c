@@ -7,6 +7,8 @@
 #include "can.h"
 #include "can_monitor.h"
 #include "can_stats.h"
+#include "security_log.h"
+#include "timestamp.h"
 
 /* 0 = normal mode (acknowledges frames, never transmits)
  * 1 = silent mode (needs a THIRD node on the bus to acknowledge) */
@@ -109,30 +111,80 @@ static uint32_t out_of_order_count = 0U;
 static uint8_t last_received_sequence = 0U;
 static uint8_t expected_sequence = 0U;
 
+static void record_security_event(
+    security_event_type_t type,
+    uint32_t timestamp_us,
+    const frame_t *frame,
+    uint32_t detail1,
+    uint32_t detail2,
+    uint32_t detail3
+);
+
 static void monitor_can_error_state(void)
 {
     can_error_status_t status;
 
-    can_get_error_status(&status);
+    if (can_get_error_status(&status) != OK)
+    {
+        return;
+    }
+
+    uint32_t now = timestamp_us();
 
     if (status.error_warning && !previous_error_warning)
     {
         error_warning_count++;
+
+        record_security_event(
+            SEC_EVENT_ERROR_WARNING,
+            now,
+            NULL,
+            status.transmit_error_count,
+            status.receive_error_count,
+            status.last_error_code
+        );
     }
 
     if (status.error_passive && !previous_error_passive)
     {
         error_passive_count++;
+
+        record_security_event(
+            SEC_EVENT_ERROR_PASSIVE,
+            now,
+            NULL,
+            status.transmit_error_count,
+            status.receive_error_count,
+            status.last_error_code
+        );
     }
 
     if (status.bus_off && !previous_bus_off)
     {
         bus_off_count++;
+
+        record_security_event(
+            SEC_EVENT_BUS_OFF,
+            now,
+            NULL,
+            status.transmit_error_count,
+            status.receive_error_count,
+            status.last_error_code
+        );
     }
 
     if (!status.bus_off && previous_bus_off)
     {
         bus_off_recovery_count++;
+
+        record_security_event(
+            SEC_EVENT_BUS_OFF_RECOVERY,
+            now,
+            NULL,
+            status.transmit_error_count,
+            status.receive_error_count,
+            status.last_error_code
+        );
     }
 
     previous_error_warning = status.error_warning;
@@ -140,49 +192,82 @@ static void monitor_can_error_state(void)
     previous_bus_off = status.bus_off;
 }
 
+static void record_security_event(
+    security_event_type_t type,
+    uint32_t timestamp_us,
+    const frame_t *frame,
+    uint32_t detail1,
+    uint32_t detail2,
+    uint32_t detail3)
+{
+    security_event_t event = {0};
 
-/* Returns true when the payload is valid */
+    event.type = type;
+    event.timestamp_us = timestamp_us;
+
+    if (frame != NULL)
+    {
+        event.has_can_id = true;
+        event.can_id = frame->ID;
+        event.extended = frame->extended;
+    }
+
+    event.detail1 = detail1;
+    event.detail2 = detail2;
+    event.detail3 = detail3;
+
+    (void)security_log_push(&event);
+}
+
+
 static bool validate_payload(const frame_t *frame)
 {
     if (frame == NULL)
-    {
         return false;
-    }
 
-    /* Check expected payload length */
     if (frame->len != EXPECTED_PAYLOAD_LENGTH)
     {
         if (malformed_dlc_count < UINT32_MAX)
-        {
             malformed_dlc_count++;
-        }
 
         if (payload_anomaly_count < UINT32_MAX)
-        {
             payload_anomaly_count++;
-        }
 
         payload_last_bad_index = 0xFFU;
         payload_last_expected = EXPECTED_PAYLOAD_LENGTH;
         payload_last_actual = frame->len;
 
+        record_security_event(
+            SEC_EVENT_MALFORMED_DLC,
+            frame->time_stamps,
+            frame,
+            EXPECTED_PAYLOAD_LENGTH,
+            frame->len,
+            0U
+        );
+
         return false;
     }
-
-    /* Byte 0 is deliberately ignored: it is the counter */
 
     for (uint8_t i = 1U; i < EXPECTED_PAYLOAD_LENGTH; i++)
     {
         if (frame->data[i] != expected_payload[i])
         {
             if (payload_anomaly_count < UINT32_MAX)
-            {
                 payload_anomaly_count++;
-            }
 
             payload_last_bad_index = i;
             payload_last_expected = expected_payload[i];
             payload_last_actual = frame->data[i];
+
+            record_security_event(
+                SEC_EVENT_PAYLOAD_MISMATCH,
+                frame->time_stamps,
+                frame,
+                i,
+                expected_payload[i],
+                frame->data[i]
+            );
 
             return false;
         }
@@ -205,7 +290,6 @@ static void validate_sequence(const frame_t *frame)
 
     last_received_sequence = received;
 
-    /* First valid frame establishes the starting sequence. */
     if (!sequence_initialized)
     {
         last_sequence = received;
@@ -214,44 +298,62 @@ static void validate_sequence(const frame_t *frame)
         return;
     }
 
-    /* Duplicate sequence number. */
     if (received == last_sequence)
     {
         if (duplicate_sequence_count < UINT32_MAX)
             duplicate_sequence_count++;
 
+        record_security_event(
+            SEC_EVENT_DUPLICATE_SEQUENCE,
+            frame->time_stamps,
+            frame,
+            expected_sequence,
+            received,
+            0U
+        );
+
         return;
     }
 
-    /*
-     * Unsigned 8-bit subtraction handles rollover:
-     * 0xFF -> 0x00 produces a forward distance of 1.
-     */
     uint8_t distance = (uint8_t)(received - last_sequence);
 
     if (distance <= 127U)
     {
         if (distance > 1U)
         {
-            /* Count the number of missing sequence values. */
             uint32_t missing = (uint32_t)distance - 1U;
 
             if (UINT32_MAX - skipped_sequence_count < missing)
                 skipped_sequence_count = UINT32_MAX;
             else
                 skipped_sequence_count += missing;
+
+            record_security_event(
+                SEC_EVENT_SKIPPED_SEQUENCE,
+                frame->time_stamps,
+                frame,
+                expected_sequence,
+                received,
+                missing
+            );
         }
 
-        /* Accept the new forward sequence number. */
         last_sequence = received;
     }
     else
     {
-        /* Sequence appears to have moved backwards. */
         if (out_of_order_count < UINT32_MAX)
             out_of_order_count++;
 
-        /* Do not update last_sequence for an out-of-order frame. */
+        record_security_event(
+            SEC_EVENT_OUT_OF_ORDER,
+            frame->time_stamps,
+            frame,
+            expected_sequence,
+            received,
+            0U
+        );
+
         return;
     }
 
@@ -310,6 +412,51 @@ static void uart2_dec(uint32_t value)
     } while (value != 0U);
 
     while (n > 0U) { uart2_putc(buf[--n]); }
+}
+
+static void print_security_event(const security_event_t *event)
+{
+    if (event == NULL)
+    {
+        return;
+    }
+
+    uart2_puts("[");
+    uart2_dec(event->timestamp_us);
+    uart2_puts(" us] ");
+
+    uart2_puts(security_log_event_name(event->type));
+
+    if (event->has_can_id)
+    {
+        uart2_puts(" ID=0x");
+
+        uart2_hex(event->can_id,
+                  event->extended ? 8U : 3U);
+
+        uart2_puts(event->extended ? " EXT" : " STD");
+    }
+
+    uart2_puts(" D1=");
+    uart2_dec(event->detail1);
+
+    uart2_puts(" D2=");
+    uart2_dec(event->detail2);
+
+    uart2_puts(" D3=");
+    uart2_dec(event->detail3);
+
+    uart2_puts("\r\n");
+}
+
+static void process_security_log(void)
+{
+    security_event_t event;
+
+    if (security_log_pop(&event))
+    {
+        print_security_event(&event);
+    }
 }
 
 static void halt_with(const char *msg)
@@ -705,6 +852,16 @@ static void print_can_statistics(void)
         uart2_puts("\r\nLEC: ");
         uart2_dec(err_status.last_error_code);
 
+    uart2_puts("\r\n========== SECURITY LOGGER ==========");
+
+    uart2_puts("\r\nPending events: ");
+    uart2_dec(security_log_pending());
+
+    uart2_puts("\r\nDropped events: ");
+    uart2_dec(security_log_dropped());
+
+       
+
    
 
     uart2_puts("\r\n======================================\r\n");
@@ -741,27 +898,40 @@ int main(void)
     can_stats_init();
     uart2_puts("CAN STATISTICS INITIALIZED\r\n");
 
+    can_stats_init();
+    uart2_puts("CAN STATISTICS INITIALIZED\r\n");
+
 
 
     while (1)
     {
         monitor_can_error_state();
+
         /* drain the software ring buffer filled by the RX interrupt */
         while (can_rx_pop(&rx))
         {
             g_rx_count++;
             can_stats_update(&rx);
 
-            if (!is_expected_can_id(&rx))
+        if (!is_expected_can_id(&rx))
+        {
+            if (unexpected_frame_count < UINT32_MAX)
             {
-                if (unexpected_frame_count < UINT32_MAX)
-                {
-                    unexpected_frame_count++;
-                }
-
-                unexpected_last_id = rx.ID;
-                unexpected_last_extended = rx.extended;
+                unexpected_frame_count++;
             }
+
+            unexpected_last_id = rx.ID;
+            unexpected_last_extended = rx.extended;
+
+            record_security_event(
+                SEC_EVENT_UNEXPECTED_ID,
+                rx.time_stamps,
+                &rx,
+                0U,
+                0U,
+                0U
+            );
+        }
             else
             {
                 /* Validate payload only for authorized CAN IDs */
@@ -772,6 +942,7 @@ int main(void)
             //print_can_frame(&rx, g_rx_count);
         }
 
+        process_security_log();
 
 
         /* error and bus-off status, every 250 ms */
