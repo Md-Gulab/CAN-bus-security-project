@@ -52,7 +52,7 @@ Verified so far in loopback mode (500 kbit/s, PCLK1 = 16 MHz HSI, 87.5 % sample 
 **Phase 4: security node on STM32 only (baseline)**
 - [x] Silent-mode monitor with an accept-all filter, so it never disturbs the bus
 - [x] Timestamps per frame (hardware TTCM or a timer capture)
-- [ ] Per-ID statistics and timing checks (rate, period, unexpected IDs)
+- [x] Per-ID statistics and timing checks (rate, period, unexpected IDs)
 - [ ] Attack-injection node (flooding, spoofing, bus-off attempts) to generate test cases
 - [ ] Record detection results as the baseline numbers
 

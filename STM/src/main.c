@@ -61,6 +61,80 @@ static uint32_t unexpected_frame_count = 0U;
 static uint32_t unexpected_last_id = 0U;
 static bool unexpected_last_extended = false;
 
+/* ============================================================
+ * PAYLOAD ANOMALY DETECTION
+ * Expected ID: 0x321 (Standard)
+ * Expected payload: [Variable, 0xBB, 0xCC, 0xDD]
+ * ============================================================ */
+
+#define EXPECTED_PAYLOAD_LENGTH  4U
+
+static const uint8_t expected_payload[EXPECTED_PAYLOAD_LENGTH] =
+{
+    0x00U,   /* Byte 0: Variable counter, not validated */
+    0xBBU,
+    0xCCU,
+    0xDDU
+};
+
+static uint32_t payload_anomaly_count = 0U;
+static uint32_t malformed_dlc_count = 0U;
+
+static uint8_t payload_last_bad_index = 0xFFU;
+static uint8_t payload_last_expected = 0U;
+static uint8_t payload_last_actual = 0U;
+
+
+/* Returns true when the payload is valid */
+static bool validate_payload(const frame_t *frame)
+{
+    if (frame == NULL)
+    {
+        return false;
+    }
+
+    /* Check expected payload length */
+    if (frame->len != EXPECTED_PAYLOAD_LENGTH)
+    {
+        if (malformed_dlc_count < UINT32_MAX)
+        {
+            malformed_dlc_count++;
+        }
+
+        if (payload_anomaly_count < UINT32_MAX)
+        {
+            payload_anomaly_count++;
+        }
+
+        payload_last_bad_index = 0xFFU;
+        payload_last_expected = EXPECTED_PAYLOAD_LENGTH;
+        payload_last_actual = frame->len;
+
+        return false;
+    }
+
+    /* Byte 0 is deliberately ignored: it is the counter */
+
+    for (uint8_t i = 1U; i < EXPECTED_PAYLOAD_LENGTH; i++)
+    {
+        if (frame->data[i] != expected_payload[i])
+        {
+            if (payload_anomaly_count < UINT32_MAX)
+            {
+                payload_anomaly_count++;
+            }
+
+            payload_last_bad_index = i;
+            payload_last_expected = expected_payload[i];
+            payload_last_actual = frame->data[i];
+
+            return false;
+        }
+    }
+
+    return true;
+}
+
 
 /* ============================================================
  * UART2 DEBUG OUTPUT (ST-LINK virtual COM port)
@@ -413,7 +487,7 @@ static void print_can_statistics(void)
 
     uart2_puts("\r\nTable full events: ");
     uart2_dec(can_stats_get_table_full_count());
-    
+
         uart2_puts("\r\n========== SECURITY MONITOR ==========");
         uart2_puts("\r\nUnexpected frames: ");
         uart2_dec(unexpected_frame_count);
@@ -430,6 +504,36 @@ static void print_can_statistics(void)
         }
 
     uart2_puts("\r\n====================================\r\n");
+
+        uart2_puts("\r\n========== PAYLOAD MONITOR ==========");
+
+    uart2_puts("\r\nPayload anomalies: ");
+    uart2_dec(payload_anomaly_count);
+
+    uart2_puts("\r\nMalformed DLC frames: ");
+    uart2_dec(malformed_dlc_count);
+
+    if (payload_anomaly_count > 0U)
+    {
+        uart2_puts("\r\nLast invalid byte index: ");
+
+        if (payload_last_bad_index == 0xFFU)
+        {
+            uart2_puts("DLC");
+        }
+        else
+        {
+            uart2_dec(payload_last_bad_index);
+        }
+
+        uart2_puts("\r\nExpected value: 0x");
+        uart2_hex(payload_last_expected, 2U);
+
+        uart2_puts("\r\nReceived value: 0x");
+        uart2_hex(payload_last_actual, 2U);
+    }
+
+    uart2_puts("\r\n======================================\r\n");
 }
 
 
@@ -468,24 +572,29 @@ int main(void)
     while (1)
     {
         /* drain the software ring buffer filled by the RX interrupt */
-        while (can_rx_pop(&rx))
+    while (can_rx_pop(&rx))
+    {
+        g_rx_count++;
+        can_stats_update(&rx);
+
+        if (!is_expected_can_id(&rx))
         {
-            g_rx_count++;
-            can_stats_update(&rx);
-
-            if (!is_expected_can_id(&rx))
+            if (unexpected_frame_count < UINT32_MAX)
             {
-                if (unexpected_frame_count < UINT32_MAX)
-                {
-                    unexpected_frame_count++;
-                }
-
-                unexpected_last_id = rx.ID;
-                unexpected_last_extended = rx.extended;
+                unexpected_frame_count++;
             }
 
-            //print_can_frame(&rx, g_rx_count);
+            unexpected_last_id = rx.ID;
+            unexpected_last_extended = rx.extended;
         }
+        else
+        {
+            /* Validate payload only for authorized CAN IDs */
+            (void)validate_payload(&rx);
+        }
+
+        //print_can_frame(&rx, g_rx_count);
+    }
 
 
 
