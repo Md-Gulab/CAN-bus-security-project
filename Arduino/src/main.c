@@ -72,26 +72,19 @@ int main(void)
 
     uint8_t tx[4] = {0x00, 0xBB, 0xCC, 0xDD};
     uint8_t count = 0U;
-    uint32_t attempts = 0U;
-    uint32_t successes = 0U;
-    uint32_t failures = 0U;
 
 
-while (1)
-{
-    tx[0] = count++;
-    attempts++;
 
-    if (mcp2515_send_std(0x321U, tx, 4U))
+    while (1)
     {
-        successes++;
-    }
-    else
-    {
-        failures++;
-    }
+        tx[0] = count;
 
-    _delay_ms(10);
-}
+        if (mcp2515_send_std(0x321U, tx, 4U))
+        {
+            count++;
+        }
+
+        _delay_ms(10);
+    }
 
 }
