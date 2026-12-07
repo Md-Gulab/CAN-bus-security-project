@@ -84,6 +84,22 @@ static uint8_t payload_last_bad_index = 0xFFU;
 static uint8_t payload_last_expected = 0U;
 static uint8_t payload_last_actual = 0U;
 
+/* ============================================================
+ * CAN SEQUENCE ANOMALY DETECTION
+ * Monitors DATA[0] of standard CAN ID 0x321
+ * ============================================================ */
+
+static bool sequence_initialized = false;
+
+static uint8_t last_sequence = 0U;
+
+static uint32_t duplicate_sequence_count = 0U;
+static uint32_t skipped_sequence_count = 0U;
+static uint32_t out_of_order_count = 0U;
+
+static uint8_t last_received_sequence = 0U;
+static uint8_t expected_sequence = 0U;
+
 
 /* Returns true when the payload is valid */
 static bool validate_payload(const frame_t *frame)
@@ -134,6 +150,74 @@ static bool validate_payload(const frame_t *frame)
 
     return true;
 }
+
+
+static void validate_sequence(const frame_t *frame)
+{
+    if ((frame == NULL) ||
+        (frame->len != EXPECTED_PAYLOAD_LENGTH) ||
+        (frame->remote))
+    {
+        return;
+    }
+
+    uint8_t received = frame->data[0];
+
+    last_received_sequence = received;
+
+    /* First valid frame establishes the starting sequence. */
+    if (!sequence_initialized)
+    {
+        last_sequence = received;
+        expected_sequence = (uint8_t)(last_sequence + 1U);
+        sequence_initialized = true;
+        return;
+    }
+
+    /* Duplicate sequence number. */
+    if (received == last_sequence)
+    {
+        if (duplicate_sequence_count < UINT32_MAX)
+            duplicate_sequence_count++;
+
+        return;
+    }
+
+    /*
+     * Unsigned 8-bit subtraction handles rollover:
+     * 0xFF -> 0x00 produces a forward distance of 1.
+     */
+    uint8_t distance = (uint8_t)(received - last_sequence);
+
+    if (distance <= 127U)
+    {
+        if (distance > 1U)
+        {
+            /* Count the number of missing sequence values. */
+            uint32_t missing = (uint32_t)distance - 1U;
+
+            if (UINT32_MAX - skipped_sequence_count < missing)
+                skipped_sequence_count = UINT32_MAX;
+            else
+                skipped_sequence_count += missing;
+        }
+
+        /* Accept the new forward sequence number. */
+        last_sequence = received;
+    }
+    else
+    {
+        /* Sequence appears to have moved backwards. */
+        if (out_of_order_count < UINT32_MAX)
+            out_of_order_count++;
+
+        /* Do not update last_sequence for an out-of-order frame. */
+        return;
+    }
+
+    expected_sequence = (uint8_t)(last_sequence + 1U);
+}
+
 
 
 /* ============================================================
@@ -534,6 +618,28 @@ static void print_can_statistics(void)
     }
 
     uart2_puts("\r\n======================================\r\n");
+
+    uart2_puts("\r\n========== SEQUENCE MONITOR ==========");
+
+    uart2_puts("\r\nDuplicate sequences: ");
+    uart2_dec(duplicate_sequence_count);
+
+    uart2_puts("\r\nSkipped sequence values: ");
+    uart2_dec(skipped_sequence_count);
+
+    uart2_puts("\r\nOut-of-order sequences: ");
+    uart2_dec(out_of_order_count);
+
+    if (sequence_initialized)
+    {
+        uart2_puts("\r\nLast received sequence: 0x");
+        uart2_hex(last_received_sequence, 2U);
+
+        uart2_puts("\r\nExpected next sequence: 0x");
+        uart2_hex(expected_sequence, 2U);
+    }
+
+    uart2_puts("\r\n======================================\r\n");
 }
 
 
@@ -591,6 +697,7 @@ int main(void)
         {
             /* Validate payload only for authorized CAN IDs */
             (void)validate_payload(&rx);
+            validate_sequence(&rx);
         }
 
         //print_can_frame(&rx, g_rx_count);

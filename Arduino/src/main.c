@@ -70,7 +70,7 @@ int main(void)
 
     uart_println("NORMAL MODE SUCCESS");
 
-    uint8_t tx[4] = {0x00, 0xBB, 0x00, 0xDD};
+    uint8_t tx[4] = {0x00, 0xBB, 0xCC, 0xDD};
     uint8_t count = 0U;
     uint32_t attempts = 0U;
     uint32_t successes = 0U;
