@@ -21,6 +21,46 @@ volatile uint32_t g_rx_count = 0U;
 
 static volatile uint32_t g_millis = 0U;
 
+/* ============================================================
+ * EXPECTED CAN IDs
+ * ============================================================ */
+
+typedef struct
+{
+    uint32_t id;
+    bool extended;
+} expected_can_id_t;
+
+#define EXPECTED_CAN_ID_COUNT  1U
+
+static const expected_can_id_t expected_can_ids[EXPECTED_CAN_ID_COUNT] =
+{
+    { 0x321U, false }  /* Standard 11-bit CAN ID */
+};
+
+static bool is_expected_can_id(const frame_t *frame)
+{
+    if (frame == NULL)
+    {
+        return false;
+    }
+
+    for (uint8_t i = 0U; i < EXPECTED_CAN_ID_COUNT; i++)
+    {
+        if ((frame->ID == expected_can_ids[i].id) &&
+            (frame->extended == expected_can_ids[i].extended))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static uint32_t unexpected_frame_count = 0U;
+static uint32_t unexpected_last_id = 0U;
+static bool unexpected_last_extended = false;
+
 
 /* ============================================================
  * UART2 DEBUG OUTPUT (ST-LINK virtual COM port)
@@ -359,7 +399,24 @@ static void print_can_statistics(void)
             s->early_anomaly_count + s->late_anomaly_count
         ));
 
-        uart2_puts("\r\n------------------------------------\r\n");
+        
+
+        uart2_puts("\r\n========== SECURITY MONITOR ==========");
+        uart2_puts("\r\nUnexpected frames: ");
+        uart2_dec(unexpected_frame_count);
+
+        if (unexpected_frame_count > 0U)
+        {
+            uart2_puts("\r\nLast unexpected ID: 0x");
+            uart2_hex(unexpected_last_id,
+                    unexpected_last_extended ? 8U : 3U);
+
+            uart2_puts(unexpected_last_extended
+                    ? " (Extended)"
+                    : " (Standard)");
+        }
+
+        uart2_puts("\r\n======================================\r\n");
 
 
     }
@@ -413,6 +470,18 @@ int main(void)
         {
             g_rx_count++;
             can_stats_update(&rx);
+
+            if (!is_expected_can_id(&rx))
+            {
+                if (unexpected_frame_count < UINT32_MAX)
+                {
+                    unexpected_frame_count++;
+                }
+
+                unexpected_last_id = rx.ID;
+                unexpected_last_extended = rx.extended;
+            }
+
             //print_can_frame(&rx, g_rx_count);
         }
 

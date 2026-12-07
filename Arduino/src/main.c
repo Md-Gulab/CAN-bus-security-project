@@ -10,34 +10,34 @@
 
 #define TXREQ 0x08U
 
-static void print_mcp_status(void)
-{
-    uart_print("CANSTAT: ");
-    uart_print_hex8(mcp2515_read_reg(MCP_CANSTAT));
+// static void print_mcp_status(void)
+// {
+//     uart_print("CANSTAT: ");
+//     uart_print_hex8(mcp2515_read_reg(MCP_CANSTAT));
 
-    uart_print(" CNF1: ");
-    uart_print_hex8(mcp2515_read_reg(MCP_CNF1));
+//     uart_print(" CNF1: ");
+//     uart_print_hex8(mcp2515_read_reg(MCP_CNF1));
 
-    uart_print(" CNF2: ");
-    uart_print_hex8(mcp2515_read_reg(MCP_CNF2));
+//     uart_print(" CNF2: ");
+//     uart_print_hex8(mcp2515_read_reg(MCP_CNF2));
 
-    uart_print(" CNF3: ");
-    uart_print_hex8(mcp2515_read_reg(MCP_CNF3));
+//     uart_print(" CNF3: ");
+//     uart_print_hex8(mcp2515_read_reg(MCP_CNF3));
 
-    uart_print(" TXB0CTRL: ");
-    uart_print_hex8(mcp2515_read_reg(MCP_TXB0CTRL));
+//     uart_print(" TXB0CTRL: ");
+//     uart_print_hex8(mcp2515_read_reg(MCP_TXB0CTRL));
 
-    uart_print(" EFLG: ");
-    uart_print_hex8(mcp2515_read_reg(MCP_EFLG));
+//     uart_print(" EFLG: ");
+//     uart_print_hex8(mcp2515_read_reg(MCP_EFLG));
 
-    uart_print(" CANINTF: ");
-    uart_print_hex8(mcp2515_read_reg(MCP_CANINTF));
+//     uart_print(" CANINTF: ");
+//     uart_print_hex8(mcp2515_read_reg(MCP_CANINTF));
 
-    uart_print(" TEC: ");
-    uart_print_hex8(mcp2515_read_reg(0x1C));
+//     uart_print(" TEC: ");
+//     uart_print_hex8(mcp2515_read_reg(0x1C));
 
-    uart_println("");
-}
+//     uart_println("");
+// }
 
 int main(void)
 {
@@ -82,7 +82,7 @@ while (1)
     tx[0] = count++;
     attempts++;
 
-    if (mcp2515_send_std(0x321U, tx, 4U))
+    if (mcp2515_send_std(0x123U, tx, 4U))
     {
         successes++;
     }
