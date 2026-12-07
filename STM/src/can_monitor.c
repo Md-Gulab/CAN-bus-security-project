@@ -40,21 +40,10 @@ status can_monitor_start(bool silent)
     if (st != OK)
         return st;
 
-    /* Step 3: Configure standard ID 0x321 filter */
+    /* Step 3: Accept all standard and extended CAN IDs */
     g_monitor_step = 3U;
 
-    const can_filter_config_t filter = {
-        .bank     = 0U,
-        .fifo     = 0U,
-        .mode     = CAN_FILTER_MASK,
-        .scale    = CAN_FILTER_SCALE_32,
-        .extended = false,
-        .id1      = 0x321U,
-        .id2      = 0x7FFU,
-        .enable   = true
-    };
-
-    st = can_filter_config(&filter);
+    st = can_filter_accept_all(0U);
     if (st != OK)
         return st;
 

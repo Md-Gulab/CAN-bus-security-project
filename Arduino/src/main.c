@@ -82,7 +82,7 @@ while (1)
     tx[0] = count++;
     attempts++;
 
-    if (mcp2515_send_std(0x123U, tx, 4U))
+    if (mcp2515_send_std(0x321U, tx, 4U))
     {
         successes++;
     }

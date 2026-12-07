@@ -401,6 +401,19 @@ static void print_can_statistics(void)
 
         
 
+
+
+        uart2_puts("\r\n======================================\r\n");
+
+
+    }
+
+    uart2_puts("Tracked IDs: ");
+    uart2_dec(can_stats_get_count());
+
+    uart2_puts("\r\nTable full events: ");
+    uart2_dec(can_stats_get_table_full_count());
+    
         uart2_puts("\r\n========== SECURITY MONITOR ==========");
         uart2_puts("\r\nUnexpected frames: ");
         uart2_dec(unexpected_frame_count);
@@ -415,17 +428,6 @@ static void print_can_statistics(void)
                     ? " (Extended)"
                     : " (Standard)");
         }
-
-        uart2_puts("\r\n======================================\r\n");
-
-
-    }
-
-    uart2_puts("Tracked IDs: ");
-    uart2_dec(can_stats_get_count());
-
-    uart2_puts("\r\nTable full events: ");
-    uart2_dec(can_stats_get_table_full_count());
 
     uart2_puts("\r\n====================================\r\n");
 }
