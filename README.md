@@ -279,6 +279,16 @@ The following results were captured from the UART monitoring terminal after comp
 | Skipped sequence values | 1,002 | Detected |
 | Out-of-order sequence | 1,960 | Detected |
 
+### Hardware Setup
+
+![Hardware Setup](Images/hardware_setup.jpeg)
+
+### STM32 Security Monitoring
+
+![Security Monitor](Images/security_monitor.png)
+
+
+
 ### CAN Controller Status
 
 | Parameter | Observed Value |
