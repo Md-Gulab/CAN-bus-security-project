@@ -453,9 +453,9 @@ static void process_security_log(void)
 {
     security_event_t event;
 
-    if (security_log_pop(&event))
+    while (security_log_pop(&event))
     {
-        print_security_event(&event);
+        /* Discard individual event records */
     }
 }
 
@@ -658,213 +658,99 @@ static void uart2_dec64(uint64_t value)
 
 static void print_can_statistics(void)
 {
-    uart2_puts("\r\n========== CAN STATISTICS ==========\r\n");
+    uint64_t early_total = 0U;
+    uint64_t late_total = 0U;
 
     for (uint8_t i = 0U; i < can_stats_get_count(); i++)
     {
         const can_id_stats_t *s = can_stats_get(i);
 
-        if (s == NULL)
+        if (s != NULL)
         {
-            continue;
+            early_total += s->early_anomaly_count;
+            late_total += s->late_anomaly_count;
         }
-
-        uart2_puts("ID: 0x");
-        uart2_hex(s->id, s->extended ? 8U : 3U);
-
-        uart2_puts(s->extended ? " EXT" : " STD");
-
-        uart2_puts(" Frames: ");
-        uart2_dec64(s->frame_count);
-
-        uart2_puts(" DLC: ");
-        uart2_dec(s->last_dlc);
-
-        if (s->interval_count > 0U)
-        {
-            uint64_t avg =
-                s->interval_sum_us / s->interval_count;
-
-            uart2_puts("\r\n  Min interval: ");
-            uart2_dec(s->min_interval_us);
-            uart2_puts(" us");
-
-            uart2_puts("\r\n  Max interval: ");
-            uart2_dec(s->max_interval_us);
-            uart2_puts(" us");
-
-            uart2_puts("\r\n  Avg interval: ");
-            uart2_dec64(avg);
-            uart2_puts(" us");
-            uart2_puts("\r\n  Baseline samples: ");
-            uart2_dec(s->baseline_sample_count);
-
-            uart2_puts("\r\n  Baseline period: ");
-
-            if (s->baseline_ready)
-            {
-                uart2_dec(s->baseline_period_us);
-                uart2_puts(" us");
-
-                uart2_puts("\r\n  Baseline status: READY");
-            }
-            else
-            {
-                uart2_puts("LEARNING");
-
-                uart2_puts("\r\n  Baseline status: LEARNING");
-            }
-        }
-        else
-        {
-            uart2_puts("\r\n  Waiting for another frame");
-
-            uart2_puts("Update calls: ");
-        uart2_dec64(g_stats_update_calls);
-
-        uart2_puts("\r\nSuccessful updates: ");
-        uart2_dec64(g_stats_successful_updates);
-
-        uart2_puts("\r\nAllocation failures: ");
-        uart2_dec64(g_stats_allocation_failures);
-
-        uart2_puts("\r\nTracked IDs: ");
-        uart2_dec64(can_stats_get_count());
-
-        
-        }
-        uart2_puts("\r\n  Early anomalies: ");
-        uart2_dec(s->early_anomaly_count);
-
-        uart2_puts("\r\n  Late anomalies: ");
-        uart2_dec(s->late_anomaly_count);
-
-        uart2_puts("\r\n  Total anomalies: ");
-        uart2_dec((uint32_t)(
-            s->early_anomaly_count + s->late_anomaly_count
-        ));
-
-        
-
-
-
-        uart2_puts("\r\n======================================\r\n");
-
-
     }
 
-    uart2_puts("Tracked IDs: ");
-    uart2_dec(can_stats_get_count());
+    uart2_puts(
+        "\r\n"
+        "================================================\r\n"
+        "       CAN BUS INTRUSION DETECTION SYSTEM\r\n"
+        "       STM32F446RE | Bare Metal | 500 kbps\r\n"
+        "================================================\r\n"
+    );
 
-    uart2_puts("\r\nTable full events: ");
-    uart2_dec(can_stats_get_table_full_count());
+    uart2_puts(" System Status       : ACTIVE\r\n");
 
-        uart2_puts("\r\n========== SECURITY MONITOR ==========");
-        uart2_puts("\r\nUnexpected frames: ");
-        uart2_dec(unexpected_frame_count);
+    uart2_puts(" Received Frames     : ");
+    uart2_dec(g_rx_count);
 
-        if (unexpected_frame_count > 0U)
-        {
-            uart2_puts("\r\nLast unexpected ID: 0x");
-            uart2_hex(unexpected_last_id,
-                    unexpected_last_extended ? 8U : 3U);
+    uart2_puts(
+        "\r\n\r\n"
+        " SECURITY MONITOR\r\n"
+        " ------------------------------------------------\r\n"
+    );
 
-            uart2_puts(unexpected_last_extended
-                    ? " (Extended)"
-                    : " (Standard)");
-        }
+    uart2_puts(" Unauthorized ID     : ");
+    uart2_dec(unexpected_frame_count);
 
-    uart2_puts("\r\n====================================\r\n");
+    uart2_puts("\r\n Early Frames        : ");
+    uart2_dec64(early_total);
 
-        uart2_puts("\r\n========== PAYLOAD MONITOR ==========");
+    uart2_puts("\r\n Late Frames         : ");
+    uart2_dec64(late_total);
 
-    uart2_puts("\r\nPayload anomalies: ");
-    uart2_dec(payload_anomaly_count);
+    uart2_puts("\r\n Payload Mismatch    : ");
+    uart2_dec(payload_anomaly_count - malformed_dlc_count);
 
-    uart2_puts("\r\nMalformed DLC frames: ");
+    uart2_puts("\r\n Malformed DLC       : ");
     uart2_dec(malformed_dlc_count);
 
-    if (payload_anomaly_count > 0U)
-    {
-        uart2_puts("\r\nLast invalid byte index: ");
-
-        if (payload_last_bad_index == 0xFFU)
-        {
-            uart2_puts("DLC");
-        }
-        else
-        {
-            uart2_dec(payload_last_bad_index);
-        }
-
-        uart2_puts("\r\nExpected value: 0x");
-        uart2_hex(payload_last_expected, 2U);
-
-        uart2_puts("\r\nReceived value: 0x");
-        uart2_hex(payload_last_actual, 2U);
-    }
-
-    uart2_puts("\r\n======================================\r\n");
-
-    uart2_puts("\r\n========== SEQUENCE MONITOR ==========");
-
-    uart2_puts("\r\nDuplicate sequences: ");
+    uart2_puts("\r\n Duplicate Sequence  : ");
     uart2_dec(duplicate_sequence_count);
 
-    uart2_puts("\r\nSkipped sequence values: ");
+    uart2_puts("\r\n Skipped Sequences   : ");
     uart2_dec(skipped_sequence_count);
 
-    uart2_puts("\r\nOut-of-order sequences: ");
+    uart2_puts("\r\n Out-of-Order        : ");
     uart2_dec(out_of_order_count);
 
-    if (sequence_initialized)
-    {
-        uart2_puts("\r\nLast received sequence: 0x");
-        uart2_hex(last_received_sequence, 2U);
+    uart2_puts(
+        "\r\n\r\n"
+        " CAN CONTROLLER\r\n"
+        " ------------------------------------------------\r\n"
+    );
 
-        uart2_puts("\r\nExpected next sequence: 0x");
-        uart2_hex(expected_sequence, 2U);
-    }
-
-    uart2_puts("\r\n========== CAN ERROR MONITOR ==========");
-
-    uart2_puts("\r\nError warning events: ");
+    uart2_puts(" Error Warning       : ");
     uart2_dec(error_warning_count);
 
-    uart2_puts("\r\nError passive events: ");
+    uart2_puts("\r\n Error Passive       : ");
     uart2_dec(error_passive_count);
 
-    uart2_puts("\r\nBus-off events: ");
+    uart2_puts("\r\n Bus-Off             : ");
     uart2_dec(bus_off_count);
 
-    uart2_puts("\r\nBus-off recovery events: ");
+    uart2_puts("\r\n Bus-Off Recovery    : ");
     uart2_dec(bus_off_recovery_count);
 
     can_error_status_t err_status;
-        can_get_error_status(&err_status);
 
-        uart2_puts("\r\nTEC: ");
+    if (can_get_error_status(&err_status) == OK)
+    {
+        uart2_puts("\r\n\r\n TEC: ");
         uart2_dec(err_status.transmit_error_count);
 
-        uart2_puts("\r\nREC: ");
+        uart2_puts("    REC: ");
         uart2_dec(err_status.receive_error_count);
 
-        uart2_puts("\r\nLEC: ");
+        uart2_puts("    LEC: ");
         uart2_dec(err_status.last_error_code);
+    }
 
-    uart2_puts("\r\n========== SECURITY LOGGER ==========");
-
-    uart2_puts("\r\nPending events: ");
-    uart2_dec(security_log_pending());
-
-    uart2_puts("\r\nDropped events: ");
-    uart2_dec(security_log_dropped());
-
-       
-
-   
-
-    uart2_puts("\r\n======================================\r\n");
+    uart2_puts(
+        "\r\n"
+        "================================================\r\n"
+    );
 }
 
 
@@ -955,7 +841,7 @@ int main(void)
 
         //uint32_t t = millis();
 
-    if ((t - last_stats_print) >= 1000U)
+    if ((t - last_stats_print) >= 5000U)
     {
         last_stats_print = t;
         print_can_statistics();
